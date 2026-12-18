@@ -7,6 +7,7 @@ import com.rikkei.oms.repository.CustomerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -17,6 +18,7 @@ public class CustomerService {
 
     private final CustomerRepository customerRepository;
 
+    @Transactional
     public CustomerResponse create(CustomerRequest request) {
         if (customerRepository.existsByEmail(request.email())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email đã tồn tại: " + request.email());
@@ -29,18 +31,21 @@ public class CustomerService {
         return toResponse(customerRepository.save(customer));
     }
 
+    @Transactional(readOnly = true)
     public List<CustomerResponse> getAll() {
         return customerRepository.findAll().stream()
                 .map(this::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public CustomerResponse getById(Long id) {
         Customer customer = customerRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy khách hàng ID: " + id));
         return toResponse(customer);
     }
 
+    @Transactional
     public CustomerResponse update(Long id, CustomerRequest request) {
         Customer customer = customerRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy khách hàng ID: " + id));
@@ -50,6 +55,7 @@ public class CustomerService {
         return toResponse(customerRepository.save(customer));
     }
 
+    @Transactional
     public void delete(Long id) {
         if (!customerRepository.existsById(id)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy khách hàng ID: " + id);
