@@ -1,0 +1,21 @@
+# 1. Chặn file biên dịch & thư mục tạm của IDE (Giảm nhiễu, tiết kiệm credit)
+target/
+.idea/
+.vscode/
+*.jar
+*.war
+*.class
+
+# 2. Chặn tuyệt đối các file chứa thông tin nhạy cảm & AWS Secrets
+.env
+.env.*
+**/application-prod.yml
+**/application-prod.properties
+**/application-secret.yml
+*.pem
+*.key
+credentials.json
+
+# 3. Chặn file log phát sinh khi chạy ứng dụng
+logs/
+*.log
