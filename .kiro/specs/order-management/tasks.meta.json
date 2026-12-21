@@ -1,0 +1,65 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "0.3 Create OrderStatus enum with five states (PENDING, CONFIRMED, SHIPPED, DELIVERED, CANCELLED)": [
+      {
+        "executionId": "3e431205-7aae-4988-8687-cf09abacdf06",
+        "chatSessionId": "sess_81ed2667-36db-40b1-af8f-3a033639d63d",
+        "timestamp": 1797832629238
+      },
+      {
+        "executionId": "3e431205-7aae-4988-8687-cf09abacdf06",
+        "chatSessionId": "sess_81ed2667-36db-40b1-af8f-3a033639d63d",
+        "timestamp": 1797832647737
+      }
+    ],
+    "0.1 Create Order JPA entity with customer relationship and status enum": [
+      {
+        "executionId": "92f79038-f5b4-4cd9-91ed-ff60db1d2762",
+        "chatSessionId": "sess_2ea4d22e-a1ab-4455-a29a-81c8bc971a46",
+        "timestamp": 1797833280427
+      },
+      {
+        "executionId": "92f79038-f5b4-4cd9-91ed-ff60db1d2762",
+        "chatSessionId": "sess_2ea4d22e-a1ab-4455-a29a-81c8bc971a46",
+        "timestamp": 1797834084470
+      }
+    ],
+    "0.2 Create OrderItem JPA entity with product reference and historical price": [
+      {
+        "executionId": "1e04eab8-8491-4a3c-a879-61b4483e5a31",
+        "chatSessionId": "sess_e0298c85-5141-4fda-a64f-90e749644c0d",
+        "timestamp": 1797834490146
+      },
+      {
+        "executionId": "1e04eab8-8491-4a3c-a879-61b4483e5a31",
+        "chatSessionId": "sess_e0298c85-5141-4fda-a64f-90e749644c0d",
+        "timestamp": 1797834669360
+      }
+    ],
+    "0.4 Create OrderRepository extending JpaRepository": [
+      {
+        "executionId": "af4da41e-78ce-4399-adda-3a36805935d7",
+        "chatSessionId": "sess_539f25e8-ac59-4daa-b86e-b4de0bd5a436",
+        "timestamp": 1797834701840
+      },
+      {
+        "executionId": "af4da41e-78ce-4399-adda-3a36805935d7",
+        "chatSessionId": "sess_539f25e8-ac59-4daa-b86e-b4de0bd5a436",
+        "timestamp": 1797834734752
+      }
+    ],
+    "0.5 Create database schema migration (Flyway or Liquibase)": [
+      {
+        "executionId": "da822119-1eea-4759-8479-e6b115cb6cdd",
+        "chatSessionId": "sess_ee15f315-536c-4089-8225-ee7b1a16edd4",
+        "timestamp": 1797838941798
+      },
+      {
+        "executionId": "da822119-1eea-4759-8479-e6b115cb6cdd",
+        "chatSessionId": "sess_ee15f315-536c-4089-8225-ee7b1a16edd4",
+        "timestamp": 1797839062192
+      }
+    ]
+  }
+}
