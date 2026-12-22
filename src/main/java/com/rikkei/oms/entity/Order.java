@@ -43,6 +43,16 @@ public class Order {
     private Long id;
 
     /**
+     * Idempotency key for duplicate prevention.
+     * Stores the Idempotency-Key from client requests to ensure
+     * that duplicate requests are properly handled without creating
+     * multiple orders. The database UNIQUE constraint enforces
+     * uniqueness across all orders.
+     */
+    @Column(nullable = false, unique = true, length = 64)
+    private String idempotencyKey;
+
+    /**
      * The customer who placed this order.
      * Mandatory relationship - every order belongs to exactly one customer.
      * Uses LAZY loading to avoid unnecessary customer data loads.

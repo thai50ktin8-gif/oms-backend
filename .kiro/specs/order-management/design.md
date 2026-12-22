@@ -62,6 +62,16 @@ graph TD
 
 ### Database Schema
 
+#### Flyway Migrations
+
+**V1__Create_customers_and_products_tables.sql**:
+```sql
+-- customers and products tables (existing)
+CREATE TABLE customers (...);
+CREATE TABLE products (...);
+```
+
+**V2__Create_orders_and_order_items_tables.sql**:
 ```sql
 -- orders table: main order record
 CREATE TABLE orders (
@@ -88,6 +98,29 @@ CREATE INDEX idx_orders_customer_id ON orders(customer_id);
 CREATE INDEX idx_orders_status ON orders(status);
 CREATE INDEX idx_order_items_order_id ON order_items(order_id);
 ```
+
+**V3__add_idempotency_and_stock_constraints.sql**:
+```sql
+-- 1. Add idempotency_key column to orders table for duplicate request prevention
+ALTER TABLE orders
+ADD COLUMN idempotency_key VARCHAR(64) UNIQUE NOT NULL;
+
+-- 2. Add UNIQUE constraint on idempotency_key to enforce idempotency at database level
+-- (UNIQUE constraint automatically creates an index for fast lookups)
+-- ALTER TABLE orders
+-- ADD CONSTRAINT uq_orders_idempotency_key UNIQUE (idempotency_key);
+-- (Already created by UNIQUE in ADD COLUMN above)
+
+-- 3. Add CHECK constraint on products table to prevent negative stock at database level
+ALTER TABLE products
+ADD CONSTRAINT chk_products_stock_non_negative CHECK (stock_quantity >= 0);
+```
+
+**Migration Notes**:
+- V3 adds the `idempotency_key` VARCHAR(64) UNIQUE NOT NULL column to enforce idempotent order creation
+- V3 adds CHECK constraint `(stock_quantity >= 0)` on products.stock_quantity as a final safety barrier against database-level negative stock insertion
+- The UNIQUE constraint on idempotency_key automatically creates an index for efficient duplicate key detection
+- When a duplicate Idempotency-Key is received, the database's UNIQUE constraint raises a `DataIntegrityViolationException` which is caught in OrderService and the original order is returned
 
 ### JPA Entity Classes
 
@@ -264,31 +297,51 @@ public record UpdateOrderStatusRequest(
 ### Create Order Algorithm
 
 ```
-FUNCTION createOrder(customerId, items):
-    1. VALIDATE customerId is not null → throw ResponseStatusException if null
-    2. VALIDATE items list is not empty and not null → throw ResponseStatusException if empty/null
-    3. FOR EACH item IN items:
-        a. VALIDATE item.quantity > 0 → throw ResponseStatusException if invalid
-        b. VALIDATE no duplicate productId in items → throw ResponseStatusException if duplicate
-    4. FIND customer BY customerId → throw ResponseStatusException(NOT_FOUND) if missing
-    5. FOR EACH item IN items:
-        a. FIND product BY productId → throw ResponseStatusException(NOT_FOUND) if missing
-        b. IF product.stockQuantity < item.quantity → throw ResponseStatusException(CONFLICT) with stock details
-    6. BEGIN TRANSACTION:
-        a. FOR EACH item IN items:
-            i. Capture currentPrice = product.price as unitPrice
-            ii. Create OrderItem(product, item.quantity, unitPrice)
-        b. Calculate totalAmount = SUM(unitPrice × quantity) for all items
-        c. Create Order(customer, items, totalAmount, status=PENDING)
-        d. SAVE order
-        e. FOR EACH item IN items:
-            i. product.stockQuantity -= item.quantity
-            ii. SAVE product
-    7. RETURN OrderResponse
-    8. CATCH exception → rollback transaction, propagate exception
+FUNCTION createOrder(customerId, items, idempotencyKey):
+    1. CALL findExistingOrder(idempotencyKey):
+        a. IF Idempotency-Key exists in database → RETURN cached order response (fast-path, idempotent)
+        b. ELSE continue to step 2
+    
+    2. BEGIN TRY:
+        a. CALL createOrderInTransaction(customerId, items, idempotencyKey):
+            i. VALIDATE customerId is not null → throw EntityNotFoundException if null
+            ii. FOR EACH item IN items:
+                - VALIDATE item.quantity > 0 → throw IllegalArgumentException if invalid
+                - VALIDATE no duplicate productId in items → throw IllegalArgumentException if duplicate
+            iii. FIND customer BY customerId → throw EntityNotFoundException if missing
+            iv. Aggregate quantities by productId (handle duplicate productId entries)
+            v. FIND products BY productIds WITH PESSIMISTIC_WRITE LOCK ORDER BY id ASC:
+                - Use ProductRepository.findAllByIdInForUpdate(sortedIds)
+                - Locks acquired in ascending ID order to prevent deadlock
+            vi. FOR EACH product IN lockedProducts:
+                - IF product.stockQuantity < requestedQty → throw IllegalStateException
+            vii. FOR EACH product IN lockedProducts:
+                - product.stockQuantity -= requestedQty
+                - Capture currentPrice = product.price as unitPrice
+                - Create OrderItem(product, quantity, unitPrice)
+            viii. Calculate totalAmount = SUM(unitPrice × quantity)
+            ix. Create Order(customer, items, totalAmount, idempotencyKey, status=PENDING)
+            x. SAVE product stock updates (held within transaction lock)
+            xi. CALL orderRepository.saveAndFlush(order) → forces immediate INSERT
+                - If Idempotency-Key is duplicate, database UNIQUE constraint raises DataIntegrityViolationException
+            xii. RETURN Order
+    
+    3. CATCH DataIntegrityViolationException → another thread inserted same Idempotency-Key:
+        a. CALL findExistingOrder(idempotencyKey)
+        b. RETURN cached order response (idempotent, no duplicate stock deduction)
+        c. OR throw exception if order still not found (should not occur)
+    
+    4. RETURN OrderResponse
 ```
 
-**Validates**: Requirements 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13
+**Validates**: Requirements 1.1-1.13, 2.1-2.6, 3.1-3.3
+
+**Key Atomicity Guarantees**:
+- All stock deductions occur within single database transaction
+- Idempotency-Key UNIQUE constraint enforced by database
+- Pessimistic locks held on all products until transaction completes
+- No stock deduction occurs on duplicate Idempotency-Key (DataIntegrityViolationException caught)
+- Deadlock prevention via ascending productId lock ordering
 
 ### Get Order Details Algorithm
 
@@ -309,9 +362,9 @@ FUNCTION getOrderDetails(orderId):
 
 ```
 FUNCTION updateOrderStatus(orderId, newStatus):
-    1. FIND order BY orderId → throw ResponseStatusException(NOT_FOUND) if missing
-    2. VALIDATE newStatus is valid enum value → throw ResponseStatusException(BAD_REQUEST) if invalid
-    3. VALIDATE newStatus ≠ order.status → throw ResponseStatusException(BAD_REQUEST) for self-transition
+    1. FIND order BY orderId → throw EntityNotFoundException if missing
+    2. VALIDATE newStatus is valid enum value → throw IllegalArgumentException if invalid
+    3. VALIDATE newStatus ≠ order.status → throw IllegalArgumentException for self-transition
     4. VALIDATE isValidTransition(order.status, newStatus):
         a. IF order.status = PENDING:
             - Allow transition to: CONFIRMED, CANCELLED
@@ -323,13 +376,13 @@ FUNCTION updateOrderStatus(orderId, newStatus):
             - Reject all transitions (terminal state)
         e. IF order.status = CANCELLED:
             - Reject all transitions (terminal state)
-        → Throw ResponseStatusException(BAD_REQUEST) if not allowed
+        → Throw IllegalArgumentException if not allowed
     5. BEGIN TRANSACTION:
         a. IF newStatus = CANCELLED:
             i. FOR EACH orderItem IN order.items:
                 - product = orderItem.product
                 - product.stockQuantity += orderItem.quantity
-                - SAVE product
+                - (Note: Product updates within transaction are persisted with order changes)
         b. order.status = newStatus
         c. order.updatedAt = NOW()
         d. SAVE order
@@ -337,7 +390,12 @@ FUNCTION updateOrderStatus(orderId, newStatus):
     7. CATCH exception → rollback transaction, propagate exception
 ```
 
-**Validates**: Requirements 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16
+**Validates**: Requirements 3.1-3.3, 5.1-5.16
+
+**Note on Concurrency**: 
+- Current implementation does NOT use pessimistic locking during status update
+- If concurrency on cancellation becomes an issue, ProductRepository.findAllByIdInForUpdate() can be integrated similar to createOrder
+- For now, relies on order-level transaction isolation and product-level CHECK constraint
 
 ---
 
@@ -409,6 +467,25 @@ The existing `GlobalExceptionHandler` automatically handles:
 
 ## Repository & Transaction Management
 
+### ProductRepository
+
+```java
+@Repository
+public interface ProductRepository extends JpaRepository<Product, Long> {
+    boolean existsBySku(String sku);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Product p WHERE p.id IN :ids ORDER BY p.id ASC")
+    List<Product> findAllByIdInForUpdate(@Param("ids") List<Long> ids);
+}
+```
+
+**Key Methods**:
+- `findAllByIdInForUpdate(List<Long> ids)`: Fetches products by their IDs with:
+  - `@Lock(LockModeType.PESSIMISTIC_WRITE)`: Acquires exclusive database locks (SELECT ... FOR UPDATE)
+  - `ORDER BY p.id ASC`: Ensures locks are acquired in ascending ID order to prevent deadlocks during concurrent operations
+  - Used during order creation for stock validation and during order cancellation for stock restoration
+
 ### OrderRepository
 
 ```java
@@ -416,10 +493,101 @@ The existing `GlobalExceptionHandler` automatically handles:
 public interface OrderRepository extends JpaRepository<Order, Long> {
     List<Order> findByCustomer(Customer customer);
     List<Order> findByStatus(OrderStatus status);
+    Optional<Order> findByIdempotencyKey(String idempotencyKey);
 }
 ```
 
 ### Service Layer Transactions
+
+#### OrderTransactionalService
+
+```java
+@Service
+@RequiredArgsConstructor
+public class OrderTransactionalService {
+    
+    private final CustomerRepository customerRepository;
+    private final ProductRepository productRepository;
+    private final OrderRepository orderRepository;
+    
+    @Transactional(rollbackFor = Exception.class)
+    public Order createOrderInTransaction(CreateOrderRequest request, String idempotencyKey) {
+        // 1. Validate customer exists
+        Customer customer = customerRepository.findById(request.getCustomerId())
+                .orElseThrow(() -> new EntityNotFoundException("Customer not found with id: " + request.getCustomerId()));
+        
+        // 2. Aggregate quantities by productId (handle duplicate products from client)
+        Map<Long, Integer> quantityByProductId = new LinkedHashMap<>();
+        for (OrderItemRequest itemReq : request.getItems()) {
+            quantityByProductId.merge(itemReq.getProductId(), itemReq.getQuantity(), Integer::sum);
+        }
+        
+        // 3. Acquire pessimistic locks in ascending productId order to prevent deadlock
+        List<Long> sortedProductIds = quantityByProductId.keySet().stream()
+                .sorted()
+                .toList();
+        
+        List<Product> lockedProducts = productRepository.findAllByIdInForUpdate(sortedProductIds);
+        if (lockedProducts.size() != sortedProductIds.size()) {
+            throw new EntityNotFoundException("One or more products were not found");
+        }
+        
+        // 4. Build product map for efficient lookup
+        Map<Long, Product> productMap = lockedProducts.stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+        
+        // 5. Create Order and validate stock
+        Order order = Order.builder()
+                .customer(customer)
+                .idempotencyKey(idempotencyKey)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.ZERO)
+                .build();
+        
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        
+        for (Map.Entry<Long, Integer> entry : quantityByProductId.entrySet()) {
+            Long productId = entry.getKey();
+            Integer requestedQty = entry.getValue();
+            Product product = productMap.get(productId);
+            
+            if (product.getStockQuantity() < requestedQty) {
+                throw new IllegalStateException(
+                        String.format("Insufficient stock for product '%s' (id=%d). Available: %d, Requested: %d",
+                                product.getName(), product.getId(), product.getStockQuantity(), requestedQty)
+                );
+            }
+            
+            // Deduct stock (held within transaction lock)
+            product.setStockQuantity(product.getStockQuantity() - requestedQty);
+            
+            // Create order item with captured unit price
+            OrderItem orderItem = OrderItem.builder()
+                    .product(product)
+                    .quantity(requestedQty)
+                    .unitPrice(product.getPrice())
+                    .build();
+            
+            order.addItem(orderItem);
+            totalAmount = totalAmount.add(product.getPrice().multiply(BigDecimal.valueOf(requestedQty)));
+        }
+        
+        order.setTotalAmount(totalAmount);
+        
+        // saveAndFlush forces INSERT immediately to catch UNIQUE constraint violation on duplicate idempotency_key
+        return orderRepository.saveAndFlush(order);
+    }
+}
+```
+
+**Responsibilities**:
+- Encapsulates all transactional logic for order creation
+- Acquires pessimistic locks on products in ascending ID order (deadlock prevention)
+- Performs stock validation and deduction atomically
+- Throws `DataIntegrityViolationException` when duplicate Idempotency-Key is received (caught by OrderService)
+- Uses `@Transactional(rollbackFor = Exception.class)` to rollback all changes on any exception
+
+#### OrderService
 
 ```java
 @Service
@@ -427,34 +595,94 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 public class OrderService {
     
     private final OrderRepository orderRepository;
-    private final ProductRepository productRepository;
-    private final CustomerRepository customerRepository;
+    private final OrderTransactionalService orderTransactionalService;
     
-    @Transactional
-    public OrderResponse createOrder(CreateOrderRequest request) {
-        // Business logic with @Transactional handles atomicity
-        // Throws ResponseStatusException for all error cases
+    @Transactional(readOnly = true)
+    public Optional<OrderResponse> findExistingOrder(String idempotencyKey) {
+        return orderRepository.findByIdempotencyKey(idempotencyKey)
+                .map(OrderResponse::from);
+    }
+    
+    public OrderResponse createOrder(CreateOrderRequest request, String idempotencyKey) {
+        // 1. Fast-path: If Idempotency-Key exists, return cached order
+        Optional<OrderResponse> existing = findExistingOrder(idempotencyKey);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        
+        // 2. Attempt new order creation with separate transaction
+        try {
+            Order savedOrder = orderTransactionalService.createOrderInTransaction(request, idempotencyKey);
+            return OrderResponse.from(savedOrder);
+        } catch (DataIntegrityViolationException ex) {
+            // 3. Handle race condition: another thread inserted same Idempotency-Key
+            // Return existing order instead of throwing exception
+            return findExistingOrder(idempotencyKey)
+                    .orElseThrow(() -> ex);
+        }
     }
     
     @Transactional(readOnly = true)
     public OrderDetailsResponse getOrderDetails(Long orderId) {
-        // Read-only operations
-        // Throws ResponseStatusException for not found
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new EntityNotFoundException("Order not found with id: " + orderId));
+        return OrderDetailsResponse.from(order);
     }
     
     @Transactional
     public OrderResponse updateOrderStatus(Long orderId, UpdateOrderStatusRequest request) {
-        // Write operations with atomicity
-        // Throws ResponseStatusException for all error cases
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new EntityNotFoundException("Order not found with id: " + orderId));
+        
+        OrderStatus newStatus = OrderStatus.valueOf(request.status().toUpperCase());
+        validateStatusTransition(order.getStatus(), newStatus);
+        
+        if (newStatus == OrderStatus.CANCELLED) {
+            restoreStock(order);
+        }
+        
+        order.setStatus(newStatus);
+        order.setUpdatedAt(LocalDateTime.now());
+        Order updatedOrder = orderRepository.save(order);
+        
+        return OrderResponse.from(updatedOrder);
+    }
+    
+    private void validateStatusTransition(OrderStatus current, OrderStatus target) {
+        if (current == target) {
+            throw new IllegalArgumentException("Cannot transition to the same status");
+        }
+        
+        boolean valid = switch (current) {
+            case PENDING -> target == OrderStatus.CONFIRMED || target == OrderStatus.CANCELLED;
+            case CONFIRMED -> target == OrderStatus.SHIPPED || target == OrderStatus.CANCELLED;
+            case SHIPPED -> target == OrderStatus.DELIVERED;
+            case DELIVERED, CANCELLED -> false; // Terminal states
+        };
+        
+        if (!valid) {
+            throw new IllegalArgumentException(
+                    String.format("Invalid status transition from %s to %s", current, target)
+            );
+        }
+    }
+    
+    private void restoreStock(Order order) {
+        for (OrderItem item : order.getItems()) {
+            Product product = item.getProduct();
+            product.setStockQuantity(product.getStockQuantity() + item.getQuantity());
+            // Note: Product updates within OrderService transaction are persisted with order changes
+        }
     }
 }
 ```
 
-**Transaction Guarantees**:
-- `@Transactional` ensures atomicity for stock deductions in createOrder
-- `@Transactional` ensures atomicity for stock restorations in updateOrderStatus (cancellation)
-- `@Transactional(readOnly = true)` optimizes read-only queries
-- All exceptions are automatically caught by GlobalExceptionHandler
+**Responsibilities**:
+- Orchestrates order creation with idempotency handling
+- Catches `DataIntegrityViolationException` from `OrderTransactionalService` when duplicate Idempotency-Key is encountered
+- Returns the original order response on duplicate key (idempotent behavior)
+- Implements read-only queries and status transitions
+- Delegates transactional stock operations to `OrderTransactionalService`
 
 ---
 
@@ -508,35 +736,70 @@ public class OrderService {
 
 ## Components and Interfaces
 
+### OrderTransactionalService Component
+
+**Purpose**: Encapsulates all transactional operations for order creation with explicit exception handling and pessimistic locking.
+
+**Implementation**: `OrderTransactionalService` (concrete class with no interface)
+- **Dependencies**: 
+  - `OrderRepository` (for order persistence)
+  - `ProductRepository` (for product lookup and stock checks with pessimistic locks)
+  - `CustomerRepository` (for customer validation)
+- **Responsibilities**:
+  - Acquire pessimistic locks on products in ascending ID order (deadlock prevention via `findAllByIdInForUpdate`)
+  - Validate customer and product existence
+  - Validate stock availability
+  - Deduct stock atomically for all products
+  - Capture unit prices at order creation time
+  - Handle transaction atomicity with `@Transactional(rollbackFor = Exception.class)`
+  - Throw `DataIntegrityViolationException` on duplicate Idempotency-Key (caught by OrderService)
+
+**Service Method**:
+```java
+@Transactional(rollbackFor = Exception.class)
+public Order createOrderInTransaction(CreateOrderRequest request, String idempotencyKey)
+```
+
+**Key Features**:
+- Uses Spring AOP proxy pattern: separate `@Transactional` service for transaction boundary
+- Pessimistic locking via `@Lock(LockModeType.PESSIMISTIC_WRITE)` on products
+- Lock ordering by productId ASC prevents deadlocks
+- `saveAndFlush()` forces immediate database INSERT to trigger UNIQUE constraint violation if duplicate Idempotency-Key
+
 ### OrderService Component
+
+**Purpose**: Orchestrates idempotency handling and delegates transactional operations to `OrderTransactionalService`.
 
 **Implementation**: `OrderService` (concrete class with no interface)
 - **Dependencies**: 
-  - `OrderRepository` (for order persistence)
-  - `ProductRepository` (for product lookup and stock checks)
-  - `CustomerRepository` (for customer validation)
+  - `OrderRepository` (for order retrieval and idempotency key lookup)
+  - `OrderTransactionalService` (for transactional order creation)
 - **Responsibilities**:
-  - Validate business rules (customer, product, stock existence)
-  - Manage order lifecycle (creation, retrieval, status transitions)
-  - Ensure data consistency through transactions
-  - Throw `ResponseStatusException` for error cases with appropriate HTTP status codes
+  - Implement idempotent order creation with Idempotency-Key
+  - Fast-path: return cached order if Idempotency-Key exists
+  - Catch `DataIntegrityViolationException` on duplicate key race conditions
+  - Manage order retrieval and status transitions
+  - Perform read-only queries with `@Transactional(readOnly = true)`
 
 **Service Methods**:
 ```java
-@Service
-@RequiredArgsConstructor
-public class OrderService {
-    
-    @Transactional
-    public OrderResponse createOrder(CreateOrderRequest request);
-    
-    @Transactional(readOnly = true)
-    public OrderDetailsResponse getOrderDetails(Long orderId);
-    
-    @Transactional
-    public OrderResponse updateOrderStatus(Long orderId, UpdateOrderStatusRequest request);
-}
+public OrderResponse createOrder(CreateOrderRequest request, String idempotencyKey)
+
+@Transactional(readOnly = true)
+public Optional<OrderResponse> findExistingOrder(String idempotencyKey)
+
+@Transactional(readOnly = true)
+public OrderDetailsResponse getOrderDetails(Long orderId)
+
+@Transactional
+public OrderResponse updateOrderStatus(Long orderId, UpdateOrderStatusRequest request)
 ```
+
+**Key Features**:
+- Idempotency pattern: check cache first, then attempt creation
+- Exception handling: catches `DataIntegrityViolationException` and retries lookup
+- Delegates transactional stock operations to separate service (clean AOP proxy boundaries)
+- Implements status transition validation and stock restoration on cancellation
 
 ### OrderController Component
 
@@ -546,7 +809,10 @@ public class OrderService {
 @RequestMapping("/api/v1/orders")
 public class OrderController {
     @PostMapping
-    public ResponseEntity<OrderResponse> createOrder(@Valid @RequestBody CreateOrderRequest request);
+    public ResponseEntity<OrderResponse> createOrder(
+        @RequestHeader(value = "Idempotency-Key") String idempotencyKey,
+        @Valid @RequestBody CreateOrderRequest request
+    );
     
     @GetMapping("/{id}")
     public ResponseEntity<OrderDetailsResponse> getOrderDetails(@PathVariable Long id);
@@ -562,6 +828,7 @@ public class OrderController {
 **Responsibilities**:
 - Route HTTP requests to appropriate service methods
 - Apply `@Valid` annotation for input validation
+- Extract and pass Idempotency-Key header to service
 - Return appropriate HTTP status codes and response entities
 - Handle `@PathVariable` and `@RequestBody` parameters
 
@@ -569,11 +836,16 @@ public class OrderController {
 
 **OrderRepository**:
 - Extends `JpaRepository<Order, Long>`
-- Methods: `save()`, `findById()`, `findByCustomer()`, `findByStatus()`
+- Methods: `save()`, `findById()`, `findByCustomer()`, `findByStatus()`, `findByIdempotencyKey()`
+- Supports efficient lookup by Idempotency-Key with database index
 
-**ProductRepository** (existing):
-- Used to find products and check stock quantity
-- Must support finding by ID and updating stock quantity
+**ProductRepository**:
+- Extends `JpaRepository<Product, Long>`
+- Methods: `save()`, `findById()`, `existsBySku()`, `findAllByIdInForUpdate(List<Long> ids)`
+- Key method: `findAllByIdInForUpdate()` with pessimistic write locking
+  - Uses `@Lock(LockModeType.PESSIMISTIC_WRITE)` for exclusive database locks
+  - Orders by productId ASC to prevent deadlocks
+  - Returns locked products within transaction scope
 
 **CustomerRepository** (existing):
 - Used to validate customer existence

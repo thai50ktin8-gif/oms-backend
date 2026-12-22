@@ -60,6 +60,432 @@
         "chatSessionId": "sess_ee15f315-536c-4089-8225-ee7b1a16edd4",
         "timestamp": 1797839062192
       }
+    ],
+    "1.1 Create CreateOrderItemRequest and CreateOrderRequest record classes": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917529695
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917539176
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918062238
+      }
+    ],
+    "1.2 Create OrderResponse and OrderDetailsResponse record classes": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917529939
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917540185
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918062632
+      }
+    ],
+    "1.3 Create UpdateOrderStatusRequest record class": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917530291
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917540877
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918062898
+      }
+    ],
+    "1.4 Create Jakarta Validation annotations on request DTOs": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917530415
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917542056
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918063183
+      }
+    ],
+    "1.5 Enhance GlobalExceptionHandler with ResponseStatusException mapping": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917530569
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917542878
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918063530
+      }
+    ],
+    "2.1 Create Flyway migration V3 for idempotency and stock constraints": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917530748
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918069350
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918427953
+      }
+    ],
+    "2.2 Add ProductRepository.findAllByIdInForUpdate() method with pessimistic locking": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917530866
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918071182
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918428569
+      }
+    ],
+    "2.3 Add OrderRepository.findByIdempotencyKey() method": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917530948
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918070067
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918428245
+      }
+    ],
+    "2.4 Add Order.idempotencyKey JPA field": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531051
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918068145
+      },
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797918427499
+      }
+    ],
+    "3.1 Implement OrderTransactionalService.createOrderInTransaction()": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531239
+      },
+      {
+        "executionId": "09225946-0475-4019-b20b-654b9cf9eb92",
+        "chatSessionId": "sess_d7ca874d-b5ab-41e9-b8a8-4aa1b12e8d5a",
+        "timestamp": 1797918830903
+      },
+      {
+        "executionId": "aa82f733-7a09-4a1f-bd57-e86c2b29c3ce",
+        "chatSessionId": "sess_deaa523b-27dd-40b4-9340-295cac101dfe",
+        "timestamp": 1797919369715
+      }
+    ],
+    "3.2 Implement OrderService.findExistingOrder()": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531352
+      },
+      {
+        "executionId": "aa82f733-7a09-4a1f-bd57-e86c2b29c3ce",
+        "chatSessionId": "sess_deaa523b-27dd-40b4-9340-295cac101dfe",
+        "timestamp": 1797919369934
+      },
+      {
+        "executionId": "aa82f733-7a09-4a1f-bd57-e86c2b29c3ce",
+        "chatSessionId": "sess_deaa523b-27dd-40b4-9340-295cac101dfe",
+        "timestamp": 1797919463572
+      }
+    ],
+    "3.3 Implement OrderService.createOrder() with idempotency handling": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531428
+      },
+      {
+        "executionId": "11f7d81e-7955-4064-bb0a-45805abbef35",
+        "chatSessionId": "sess_cf488947-34b5-4889-9cf1-850924285da7",
+        "timestamp": 1797919560720
+      },
+      {
+        "executionId": "11f7d81e-7955-4064-bb0a-45805abbef35",
+        "chatSessionId": "sess_cf488947-34b5-4889-9cf1-850924285da7",
+        "timestamp": 1797920202596
+      }
+    ],
+    "3.4 Implement OrderController.createOrder() with Idempotency-Key header": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531527
+      },
+      {
+        "executionId": "eb1dacba-af72-4d0c-bd7c-8552c22434d5",
+        "chatSessionId": "sess_0118bf61-5ed3-435b-9d4d-1a9d024ed17e",
+        "timestamp": 1797920219377
+      }
+    ],
+    "3.5 Write unit tests for createOrder with idempotency": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531618
+      }
+    ],
+    "3.6 Write integration tests for createOrder with concurrent and idempotency scenarios": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531765
+      }
+    ],
+    "4.1 Implement getOrderDetails service method": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531860
+      }
+    ],
+    "4.2 Annotate getOrderDetails with `@Transactional(readOnly = true)`": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917531943
+      }
+    ],
+    "4.3 Write unit tests for getOrderDetails": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532016
+      }
+    ],
+    "4.4 Write integration tests for getOrderDetails": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532148
+      }
+    ],
+    "5.1 Implement updateOrderStatus service method - validation": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532336
+      }
+    ],
+    "5.2 Implement updateOrderStatus service method - transition validation": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532436
+      }
+    ],
+    "5.3 Implement updateOrderStatus service method - stock restoration on cancellation": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532522
+      }
+    ],
+    "5.4 Implement updateOrderStatus service method - persistence and response": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532601
+      }
+    ],
+    "5.5 Write unit tests for updateOrderStatus": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532740
+      }
+    ],
+    "5.6 Write integration tests for updateOrderStatus": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532833
+      }
+    ],
+    "6.1 Create OrderController class with constructor injection": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532899
+      }
+    ],
+    "6.2 Implement POST /api/v1/orders endpoint with Idempotency-Key header": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917532980
+      }
+    ],
+    "6.3 Implement GET /api/v1/orders/{id} endpoint": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533048
+      }
+    ],
+    "6.4 Implement PUT /api/v1/orders/{id}/status endpoint": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533127
+      }
+    ],
+    "6.5 Write integration tests for OrderController": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533224
+      }
+    ],
+    "7.1 Add JavaDoc comments to Order and OrderItem entities": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533382
+      }
+    ],
+    "7.2 Add JavaDoc comments to OrderService and OrderTransactionalService classes": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533451
+      }
+    ],
+    "7.3 Add JavaDoc comments to OrderController class": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533532
+      }
+    ],
+    "7.4 Add inline comments to complex business logic": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533615
+      }
+    ],
+    "7.5 Verify compliance with project steering rules": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533694
+      }
+    ],
+    "8.1 Run all unit and integration tests with coverage report": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533804
+      }
+    ],
+    "8.2 Perform manual API testing with realistic scenarios": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917533918
+      }
+    ],
+    "8.3 Write concurrent order creation tests with stock limit": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917534001
+      }
+    ],
+    "8.4 Write idempotency tests for duplicate Idempotency-Key": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917534075
+      }
+    ],
+    "8.5 Write concurrent idempotency tests": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917534158
+      }
+    ],
+    "8.6 Verify correctness properties": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917534239
+      }
+    ],
+    "8.7 Load testing and performance validation": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917534394
+      }
+    ],
+    "8.8 Database migration verification": [
+      {
+        "executionId": "b01ac695-9576-4f4a-b3e1-b34bc107b456",
+        "chatSessionId": "sess_fd989dac-ac41-4a01-80d9-dbbd66737b4b",
+        "timestamp": 1797917534471
+      }
     ]
   }
 }

@@ -1,0 +1,413 @@
+package com.rikkei.oms.service;
+
+import com.rikkei.oms.dto.CreateOrderItemRequest;
+import com.rikkei.oms.dto.CreateOrderRequest;
+import com.rikkei.oms.entity.Customer;
+import com.rikkei.oms.entity.Order;
+import com.rikkei.oms.entity.OrderItem;
+import com.rikkei.oms.entity.OrderStatus;
+import com.rikkei.oms.entity.Product;
+import com.rikkei.oms.exception.EntityNotFoundException;
+import com.rikkei.oms.repository.CustomerRepository;
+import com.rikkei.oms.repository.OrderRepository;
+import com.rikkei.oms.repository.ProductRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Unit tests for OrderTransactionalService.createOrderInTransaction()
+ * 
+ * Tests validate:
+ * - Customer validation
+ * - Product existence validation
+ * - Stock availability validation
+ * - Atomic stock deduction
+ * - Unit price capture at order creation time
+ * - Total amount calculation
+ * - Pessimistic lock acquisition in ascending order
+ * - Duplicate product ID aggregation
+ * - Proper Order and OrderItem creation
+ */
+@ExtendWith(MockitoExtension.class)
+class OrderTransactionalServiceTest {
+
+    @Mock
+    private CustomerRepository customerRepository;
+
+    @Mock
+    private ProductRepository productRepository;
+
+    @Mock
+    private OrderRepository orderRepository;
+
+    @InjectMocks
+    private OrderTransactionalService service;
+
+    private Customer testCustomer;
+    private Product product1;
+    private Product product2;
+    private String testIdempotencyKey;
+
+    @BeforeEach
+    void setUp() {
+        testCustomer = Customer.builder()
+                .id(1L)
+                .name("Test Customer")
+                .email("customer@test.com")
+                .phone("1234567890")
+                .build();
+
+        product1 = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Product 1")
+                .price(BigDecimal.valueOf(10.00))
+                .stockQuantity(100)
+                .build();
+
+        product2 = Product.builder()
+                .id(2L)
+                .sku("PROD002")
+                .name("Product 2")
+                .price(BigDecimal.valueOf(20.00))
+                .stockQuantity(50)
+                .build();
+
+        testIdempotencyKey = "test-idempotency-key-12345";
+    }
+
+    @Test
+    void createOrderInTransaction_Success_SingleItem() {
+        // Arrange
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 5);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L)))
+                .thenReturn(List.of(product1));
+        
+        Order savedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .idempotencyKey(testIdempotencyKey)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .build();
+        
+        when(orderRepository.saveAndFlush(any(Order.class)))
+                .thenReturn(savedOrder);
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert
+        assertNotNull(result);
+        assertEquals(1L, result.getId());
+        assertEquals(OrderStatus.PENDING, result.getStatus());
+        assertEquals(testIdempotencyKey, result.getIdempotencyKey());
+        assertEquals(BigDecimal.valueOf(50.00), result.getTotalAmount());
+        
+        // Verify repository calls
+        verify(customerRepository).findById(1L);
+        verify(productRepository).findAllByIdInForUpdate(List.of(1L));
+        verify(orderRepository).saveAndFlush(argThat(order -> 
+            order.getIdempotencyKey().equals(testIdempotencyKey) &&
+            order.getStatus() == OrderStatus.PENDING &&
+            order.getTotalAmount().compareTo(BigDecimal.valueOf(50.00)) == 0
+        ));
+    }
+
+    @Test
+    void createOrderInTransaction_Success_MultipleItems() {
+        // Arrange
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 5);
+        CreateOrderItemRequest item2 = new CreateOrderItemRequest(2L, 3);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1, item2));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        // Products should be returned in ascending order by ID
+        when(productRepository.findAllByIdInForUpdate(List.of(1L, 2L)))
+                .thenReturn(Arrays.asList(product1, product2));
+        
+        Order savedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .idempotencyKey(testIdempotencyKey)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(110.00)) // 10*5 + 20*3
+                .build();
+        
+        when(orderRepository.saveAndFlush(any(Order.class)))
+                .thenReturn(savedOrder);
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert
+        assertNotNull(result);
+        assertEquals(BigDecimal.valueOf(110.00), result.getTotalAmount());
+        
+        // Verify lock acquisition in ascending order
+        verify(productRepository).findAllByIdInForUpdate(argThat(ids ->
+            ids.size() == 2 && ids.get(0) == 1L && ids.get(1) == 2L
+        ));
+    }
+
+    @Test
+    void createOrderInTransaction_CustomerNotFound() {
+        // Arrange
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 5);
+        CreateOrderRequest request = new CreateOrderRequest(999L, List.of(item1));
+
+        when(customerRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Act & Assert
+        EntityNotFoundException exception = assertThrows(EntityNotFoundException.class, () ->
+            service.createOrderInTransaction(request, testIdempotencyKey)
+        );
+        
+        assertTrue(exception.getMessage().contains("999"));
+        verify(customerRepository).findById(999L);
+        verifyNoInteractions(productRepository, orderRepository);
+    }
+
+    @Test
+    void createOrderInTransaction_ProductNotFound() {
+        // Arrange
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(999L, 5);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        // Product 999 not found in database
+        when(productRepository.findAllByIdInForUpdate(List.of(999L)))
+                .thenReturn(List.of()); // Empty list indicates product not found
+
+        // Act & Assert
+        EntityNotFoundException exception = assertThrows(EntityNotFoundException.class, () ->
+            service.createOrderInTransaction(request, testIdempotencyKey)
+        );
+        
+        assertTrue(exception.getMessage().contains("999"));
+        verifyNoInteractions(orderRepository);
+    }
+
+    @Test
+    void createOrderInTransaction_InsufficientStock() {
+        // Arrange
+        // Request 150 units but only 100 available
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 150);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L)))
+                .thenReturn(List.of(product1));
+
+        // Act & Assert
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+            service.createOrderInTransaction(request, testIdempotencyKey)
+        );
+        
+        assertTrue(exception.getMessage().contains("tồn kho"));
+        assertTrue(exception.getMessage().contains("150"));
+        assertTrue(exception.getMessage().contains("100"));
+        verifyNoInteractions(orderRepository); // No order should be saved
+    }
+
+    @Test
+    void createOrderInTransaction_InsufficientStockMultipleProducts() {
+        // Arrange
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 10); // OK: request 10, have 100
+        CreateOrderItemRequest item2 = new CreateOrderItemRequest(2L, 100); // FAIL: request 100, have 50
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1, item2));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L, 2L)))
+                .thenReturn(Arrays.asList(product1, product2));
+
+        // Act & Assert
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+            service.createOrderInTransaction(request, testIdempotencyKey)
+        );
+        
+        assertTrue(exception.getMessage().contains("tồn kho"));
+        assertTrue(exception.getMessage().contains("100"));
+        verifyNoInteractions(orderRepository); // No order should be saved
+    }
+
+    @Test
+    void createOrderInTransaction_DuplicateProductIDsAggregation() {
+        // Arrange
+        // Client sends product 1 twice with quantities 5 and 3 -> should aggregate to 8
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 5);
+        CreateOrderItemRequest item1Dup = new CreateOrderItemRequest(1L, 3);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1, item1Dup));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L)))
+                .thenReturn(List.of(product1));
+        
+        Order savedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .idempotencyKey(testIdempotencyKey)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(80.00)) // 10 * 8
+                .build();
+        
+        when(orderRepository.saveAndFlush(any(Order.class)))
+                .thenReturn(savedOrder);
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert
+        assertNotNull(result);
+        // Verify that only 1 product lock call was made with single product ID
+        verify(productRepository).findAllByIdInForUpdate(argThat(ids ->
+            ids.size() == 1 && ids.get(0) == 1L
+        ));
+        // Total should be 10 * 8 = 80
+        assertEquals(BigDecimal.valueOf(80.00), result.getTotalAmount());
+    }
+
+    @Test
+    void createOrderInTransaction_UnitPriceCapture() {
+        // Arrange
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 5);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L)))
+                .thenReturn(List.of(product1));
+        
+        Order savedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .idempotencyKey(testIdempotencyKey)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .build();
+        
+        OrderItem orderItem = OrderItem.builder()
+                .product(product1)
+                .quantity(5)
+                .unitPrice(BigDecimal.valueOf(10.00)) // Should be captured product price
+                .build();
+        
+        savedOrder.getItems().add(orderItem);
+        
+        when(orderRepository.saveAndFlush(any(Order.class)))
+                .thenReturn(savedOrder);
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert
+        assertNotNull(result);
+        // Verify order is persisted with correct data structure
+        verify(orderRepository).saveAndFlush(argThat(order -> 
+            order.getTotalAmount().compareTo(BigDecimal.valueOf(50.00)) == 0 &&
+            order.getIdempotencyKey().equals(testIdempotencyKey)
+        ));
+    }
+
+    @Test
+    void createOrderInTransaction_PessimisticLockOrderingAscending() {
+        // Arrange
+        // Send products in reverse order (3, 2, 1) to verify they are sorted ascending
+        CreateOrderItemRequest item3 = new CreateOrderItemRequest(3L, 1);
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 1);
+        CreateOrderItemRequest item2 = new CreateOrderItemRequest(2L, 1);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item3, item1, item2));
+
+        Product product3 = Product.builder()
+                .id(3L)
+                .sku("PROD003")
+                .name("Product 3")
+                .price(BigDecimal.valueOf(30.00))
+                .stockQuantity(100)
+                .build();
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L, 2L, 3L)))
+                .thenReturn(Arrays.asList(product1, product2, product3));
+        
+        Order savedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .idempotencyKey(testIdempotencyKey)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(60.00))
+                .build();
+        
+        when(orderRepository.saveAndFlush(any(Order.class)))
+                .thenReturn(savedOrder);
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert
+        assertNotNull(result);
+        // Verify products were locked in ascending order
+        verify(productRepository).findAllByIdInForUpdate(argThat(ids ->
+            ids.size() == 3 && 
+            ids.get(0) == 1L && 
+            ids.get(1) == 2L && 
+            ids.get(2) == 3L
+        ));
+    }
+
+    @Test
+    void createOrderInTransaction_StockDeduction() {
+        // Arrange
+        CreateOrderItemRequest item1 = new CreateOrderItemRequest(1L, 10);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(item1));
+
+        // Start with 100 stock
+        Product productWithStock = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Product 1")
+                .price(BigDecimal.valueOf(10.00))
+                .stockQuantity(100)
+                .build();
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L)))
+                .thenReturn(List.of(productWithStock));
+        
+        Order savedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .idempotencyKey(testIdempotencyKey)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(100.00))
+                .build();
+        
+        when(orderRepository.saveAndFlush(any(Order.class)))
+                .thenReturn(savedOrder);
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert
+        assertNotNull(result);
+        // Verify that stock was deducted (product passed to saveAndFlush should have reduced stock)
+        verify(orderRepository).saveAndFlush(any(Order.class));
+        // After deduction, productWithStock should have 90 (100 - 10)
+        assertEquals(90, productWithStock.getStockQuantity());
+    }
+}

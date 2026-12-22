@@ -40,21 +40,21 @@ This implementation plan provides a detailed breakdown of the Order Management f
 
 ### Wave 1: DTOs & Domain Exceptions
 
-- [ ] 1.1 Create CreateOrderItemRequest and CreateOrderRequest record classes
+- [x] 1.1 Create CreateOrderItemRequest and CreateOrderRequest record classes
   - _Requirements: 1.1, 1.2, 1.10, 1.11, 1.12_
   - Add Jakarta validation annotations for null checks and input validation
   - Support serialization/deserialization from JSON
 
-- [ ] 1.2 Create OrderResponse and OrderDetailsResponse record classes
+- [x] 1.2 Create OrderResponse and OrderDetailsResponse record classes
   - _Requirements: 2.3, 2.4, 2.5, 3.15_
   - Include nested OrderItemDetailResponse for order items
   - Ensure immutability with Java records
 
-- [ ] 1.3 Create UpdateOrderStatusRequest record class
+- [x] 1.3 Create UpdateOrderStatusRequest record class
   - _Requirements: 3.1, 3.13_
   - Add validation for status value
 
-- [ ] 1.4 Create Jakarta Validation annotations on request DTOs
+- [x] 1.4 Create Jakarta Validation annotations on request DTOs
   - _Requirements: 1.1, 1.2, 1.10, 1.11, 1.12, 3.1, 3.13_
   - Add `@NotNull`, `@NotEmpty`, `@Valid`, `@Min(1)`, `@NotBlank` annotations to record classes
   - On `CreateOrderRequest`: `@NotNull` on customerId, `@NotEmpty @Valid` on items list
@@ -62,7 +62,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - On `UpdateOrderStatusRequest`: `@NotBlank` on status
   - Ensure `@Valid` in OrderController will trigger nested validation
 
-- [ ] 1.5 Enhance GlobalExceptionHandler with ResponseStatusException mapping
+- [x] 1.5 Enhance GlobalExceptionHandler with ResponseStatusException mapping
   - _Requirements: 1.1, 1.2, 1.3, 1.11, 1.12, 2.1, 3.1, 3.7, 3.8, 3.9, 3.10_
   - Verify existing handler catches ResponseStatusException
   - Return ErrorResponse record with status, message, and timestamp
@@ -70,67 +70,109 @@ This implementation plan provides a detailed breakdown of the Order Management f
 
 ---
 
-### Wave 2: Order Creation (Create Order)
+### Wave 2: Flyway Migrations & Pessimistic Lock Support
 
-- [ ] 2.1 Implement createOrder service method - customer and product validation
-  - _Requirements: 1.1, 1.2_
-  - Validate customerId exists via CustomerRepository.findById()
-  - Throw ResponseStatusException(NOT_FOUND, "Không tìm thấy khách hàng ID: ...") if not found
-  - Validate all productIds exist via ProductRepository.findById()
-  - Throw ResponseStatusException(NOT_FOUND, "Không tìm thấy sản phẩm ID: ...") if any missing
+- [x] 2.1 Create Flyway migration V3 for idempotency and stock constraints
+  - _Requirements: 2.3, 2.6, 3.7, 6.1, 6.2, 6.3, 6.5_
+  - Add `idempotency_key VARCHAR(64) UNIQUE NOT NULL` column to orders table
+  - Add CHECK constraint `(stock_quantity >= 0)` on products.stock_quantity
+  - Verify migration file location: `src/main/resources/db/migration/V3__add_idempotency_and_stock_constraints.sql`
+  - Ensure UNIQUE index is created for fast idempotency_key lookups
 
-- [ ] 2.2 Implement createOrder service method - duplicate productId check
-  - _Requirements: 1.12_
-  - Check for duplicate productIds in items list
-  - Throw ResponseStatusException(BAD_REQUEST, "Mã sản phẩm bị trùng lặp...")
+- [x] 2.2 Add ProductRepository.findAllByIdInForUpdate() method with pessimistic locking
+  - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6_
+  - Implement `@Lock(LockModeType.PESSIMISTIC_WRITE)` annotation
+  - Implement `@Query("SELECT p FROM Product p WHERE p.id IN :ids ORDER BY p.id ASC")` JPQL
+  - Acquire exclusive locks in ascending productId order (deadlock prevention)
+  - Use `@Param("ids") List<Long> ids` parameter binding
 
-- [ ] 2.3 Implement createOrder service method - input validation via annotations
-  - _Requirements: 1.10, 1.11, 1.13_
-  - Rely on Jakarta validation annotations on CreateOrderRequest record
-  - Additional programmatic checks for business rules beyond annotation scope
-  - ValidationExceptions automatically handled by GlobalExceptionHandler
+- [x] 2.3 Add OrderRepository.findByIdempotencyKey() method
+  - _Requirements: 2.1, 2.3, 2.4, 2.5_
+  - Implement `Optional<Order> findByIdempotencyKey(String idempotencyKey)`
+  - Support fast lookup for duplicate key detection
 
-- [ ] 2.4 Implement createOrder service method - stock availability check
-  - _Requirements: 1.3, 1.4_
-  - Check product.stockQuantity for each item against requested quantity
-  - Throw ResponseStatusException(CONFLICT, "Không đủ tồn kho cho sản phẩm ID ... Yêu cầu: X, Có sẵn: Y")
-
-- [ ] 2.5 Implement createOrder service method - order creation with atomicity
-  - _Requirements: 1.5, 1.6, 1.7, 1.8, 1.9_
-  - Capture current product.price as unitPrice for each item
-  - Calculate totalAmount = SUM(unitPrice × quantity) for all items
-  - Create Order entity with PENDING status and timestamps
-  - Create OrderItem entities for each item
-  - Atomically deduct stock from all products (product.stockQuantity -= quantity)
-  - Annotate with @Transactional to ensure atomicity and rollback on exception
-  - Return OrderResponse
-
-- [ ] 2.6 Write unit tests for createOrder
-  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13_
-  - Test successful order creation with single and multiple items
-  - Test customer not found → ResponseStatusException(NOT_FOUND)
-  - Test product not found → ResponseStatusException(NOT_FOUND)
-  - Test insufficient stock for single/multiple products → ResponseStatusException(CONFLICT)
-  - Test duplicate productId rejection → ResponseStatusException(BAD_REQUEST)
-  - Test empty items list rejection (via validation annotations)
-  - Test invalid quantity rejection (via validation annotations)
-  - Test null field rejection (via validation annotations)
-  - Test unit price capture and total amount calculation accuracy
-  - Test stock deduction is correct for each product
-
-- [ ] 2.7 Write integration tests for createOrder
-  - _Requirements: 1.1-1.13_
-  - Test full flow with database persistence and stock updates
-  - Test transaction rollback on validation failure (verify stock not deducted if error occurs)
-  - Test concurrent order creation on limited stock (verify atomicity)
-  - Verify stock deductions persist correctly in database
-  - Verify OrderItems store historical prices from order time, not current prices
+- [x] 2.4 Add Order.idempotencyKey JPA field
+  - _Requirements: 2.1, 2.3, 2.4, 2.5, 2.6_
+  - Add `@Column(nullable = false, unique = true, length = 64)` annotation
+  - Ensure column maps to database UNIQUE constraint from V3 migration
 
 ---
 
-### Wave 3: Order Retrieval (Get Order Details)
+### Wave 3: Order Creation (Create Order with Idempotency & Locking)
 
-- [ ] 3.1 Implement getOrderDetails service method
+- [ ] 3.1 Implement OrderTransactionalService.createOrderInTransaction()
+  - _Requirements: 1.1, 1.2, 1.5, 1.6, 1.7, 1.8, 1.9, 2.3, 3.1, 3.2, 3.3_
+  - Validate customerId exists via CustomerRepository.findById()
+  - Throw EntityNotFoundException if customer not found
+  - Aggregate quantities by productId (handle duplicate productIds from client)
+  - Acquire pessimistic locks via ProductRepository.findAllByIdInForUpdate(sortedProductIds)
+  - Locks acquired in ascending productId order (deadlock prevention)
+  - Validate stock availability for all products (product.stockQuantity >= requestedQty)
+  - Throw IllegalStateException for insufficient stock
+  - Deduct stock atomically for all products (product.stockQuantity -= quantity)
+  - Capture current product.price as unitPrice for each OrderItem
+  - Calculate totalAmount = SUM(unitPrice × quantity)
+  - Create Order with idempotencyKey, status=PENDING, timestamps
+  - Create OrderItem entities for each item
+  - Call orderRepository.saveAndFlush() to force immediate INSERT (triggers UNIQUE constraint on duplicate key)
+  - Annotate with `@Transactional(rollbackFor = Exception.class)` for atomicity
+  - Throw DataIntegrityViolationException if idempotency_key is duplicate
+
+- [x] 3.2 Implement OrderService.findExistingOrder()
+  - _Requirements: 2.4, 2.5_
+  - Query OrderRepository.findByIdempotencyKey(idempotencyKey)
+  - Return Optional<OrderResponse> for fast-path duplicate detection
+  - Annotate with `@Transactional(readOnly = true)`
+
+- [x] 3.3 Implement OrderService.createOrder() with idempotency handling
+  - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
+  - Call findExistingOrder() first (fast-path: return cached order if exists)
+  - Attempt createOrderInTransaction() from OrderTransactionalService
+  - Catch DataIntegrityViolationException (race condition: duplicate key inserted)
+  - Return findExistingOrder() result on duplicate key (idempotent behavior)
+  - Throw EntityNotFoundException if order still not found (should not occur)
+  - Delegate input validation and stock errors to OrderTransactionalService
+
+- [x] 3.4 Implement OrderController.createOrder() with Idempotency-Key header
+  - _Requirements: 2.1, 2.2_
+  - Accept `@RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String idempotencyKey`
+  - Pass idempotencyKey to orderService.createOrder()
+  - Return ResponseEntity with 201 Created status
+  - Include Location header with new order URI (optional but recommended)
+
+- [ ] 3.5 Write unit tests for createOrder with idempotency
+  - _Requirements: 1.1-1.13, 2.1-2.6_
+  - Test successful order creation with single and multiple items
+  - Test customer not found → EntityNotFoundException
+  - Test product not found → EntityNotFoundException
+  - Test insufficient stock → IllegalStateException
+  - Test duplicate productId aggregation (merge quantities)
+  - Test empty items list rejection
+  - Test invalid quantity rejection
+  - Test null field rejection
+  - Test unit price capture and total amount accuracy
+  - Test stock deduction correctness
+  - Test duplicate Idempotency-Key returns cached order (fast-path)
+  - Test race condition handling (DataIntegrityViolationException caught)
+  - Test idempotent retry does NOT deduct stock twice
+
+- [ ] 3.6 Write integration tests for createOrder with concurrent and idempotency scenarios
+  - _Requirements: 1.1-1.13, 2.1-2.6, 3.1-3.6_
+  - Test full flow with database persistence and stock updates
+  - Test transaction rollback on failure (verify stock not deducted if error occurs)
+  - Test concurrent order creation on limited stock (verify atomicity with pessimistic locks)
+  - Test concurrent requests with same Idempotency-Key (verify only one order created)
+  - Test idempotent retry after success (return original order, no duplicate)
+  - Test idempotent retry after partial failure (database constraint prevents duplicate)
+  - Verify stock deductions persist correctly and atomically
+  - Verify OrderItems store historical prices from order creation time
+  - Verify Idempotency-Key is stored with order and is UNIQUE in database
+
+---
+
+### Wave 4: Order Retrieval (Get Order Details)
+
+- [x] 4.1 Implement getOrderDetails service method
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
   - Find order via OrderRepository.findById()
   - Throw ResponseStatusException(NOT_FOUND, "Không tìm thấy đơn hàng ID: ...") if not found
@@ -140,11 +182,11 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Calculate and verify totalAmount matches stored value
   - Build OrderDetailsResponse with all nested data
 
-- [ ] 3.2 Annotate getOrderDetails with `@Transactional(readOnly = true)`
+- [x] 4.2 Annotate getOrderDetails with `@Transactional(readOnly = true)`
   - _Requirements: 2.6_
   - Optimize read-only operation
 
-- [ ] 3.3 Write unit tests for getOrderDetails
+- [ ] 4.3 Write unit tests for getOrderDetails
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
   - Test successful retrieval with single item
   - Test successful retrieval with multiple items
@@ -152,7 +194,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Test customer and product data correctness
   - Test historical prices (verify prices don't match current product prices after update)
 
-- [ ] 3.4 Write integration tests for getOrderDetails
+- [ ] 4.4 Write integration tests for getOrderDetails
   - _Requirements: 2.1-2.6_
   - Test full retrieval flow from database
   - Test nested object structure and data completeness (customer, items, products)
@@ -160,9 +202,9 @@ This implementation plan provides a detailed breakdown of the Order Management f
 
 ---
 
-### Wave 4: Order Status Management (Update Order Status)
+### Wave 5: Order Status Management (Update Order Status)
 
-- [ ] 4.1 Implement updateOrderStatus service method - validation
+- [x] 5.1 Implement updateOrderStatus service method - validation
   - _Requirements: 3.1, 3.13, 3.14_
   - Find order via OrderRepository.findById()
   - Throw ResponseStatusException(NOT_FOUND, "Không tìm thấy đơn hàng ID: ...") if not found
@@ -171,7 +213,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Reject self-transitions (new status = current status)
   - Throw ResponseStatusException(BAD_REQUEST, "Trạng thái mới phải khác trạng thái hiện tại")
 
-- [ ] 4.2 Implement updateOrderStatus service method - transition validation
+- [x] 5.2 Implement updateOrderStatus service method - transition validation
   - _Requirements: 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.11_
   - Validate transition from PENDING: allow to CONFIRMED, CANCELLED
   - Validate transition from CONFIRMED: allow to SHIPPED, CANCELLED
@@ -180,20 +222,20 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Validate transition from CANCELLED: reject all transitions (terminal state)
   - Throw ResponseStatusException(BAD_REQUEST, "Không thể chuyển từ X thành Y") for invalid transitions
 
-- [ ] 4.3 Implement updateOrderStatus service method - stock restoration on cancellation
+- [x] 5.3 Implement updateOrderStatus service method - stock restoration on cancellation
   - _Requirements: 3.11, 3.12_
   - When transitioning to CANCELLED from PENDING or CONFIRMED:
     - For each OrderItem, restore product.stockQuantity by adding quantity
     - Ensure atomicity with @Transactional
 
-- [ ] 4.4 Implement updateOrderStatus service method - persistence and response
+- [x] 5.4 Implement updateOrderStatus service method - persistence and response
   - _Requirements: 3.15_
   - Update order.status to newStatus
   - Update order.updatedAt timestamp
   - Persist changes via orderRepository.save()
   - Return OrderResponse with updated status and timestamp
 
-- [ ] 4.5 Write unit tests for updateOrderStatus
+- [ ] 5.5 Write unit tests for updateOrderStatus
   - _Requirements: 3.1-3.16_
   - Test all 5 valid transitions (PENDING→CONFIRMED, PENDING→CANCELLED, CONFIRMED→SHIPPED, CONFIRMED→CANCELLED, SHIPPED→DELIVERED)
   - Test all invalid transitions with ResponseStatusException(BAD_REQUEST)
@@ -205,7 +247,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Test cancellation allowed from PENDING and CONFIRMED
   - Test cancellation prevented from SHIPPED and DELIVERED
 
-- [ ] 4.6 Write integration tests for updateOrderStatus
+- [ ] 5.6 Write integration tests for updateOrderStatus
   - _Requirements: 3.1-3.16_
   - Test full status lifecycle (PENDING → CONFIRMED → SHIPPED → DELIVERED)
   - Test cancellation flow with stock restoration (verify stockQuantity increases)
@@ -215,81 +257,93 @@ This implementation plan provides a detailed breakdown of the Order Management f
 
 ---
 
-### Wave 5: REST API Controllers
+### Wave 6: REST API Controllers with Idempotency-Key Support
 
-- [ ] 5.1 Create OrderController class with constructor injection
+- [x] 6.1 Create OrderController class with constructor injection
   - _Requirements: 1.1-1.13, 2.1-2.6, 3.1-3.16_
   - Use `@RequiredArgsConstructor` (Lombok) for dependency injection
   - Inject OrderService dependency
 
-- [ ] 5.2 Implement POST /api/v1/orders endpoint
-  - _Requirements: 1.1-1.13_
-  - Accept `@Valid CreateOrderRequest` body
-  - Call orderService.createOrder()
+- [x] 6.2 Implement POST /api/v1/orders endpoint with Idempotency-Key header
+  - _Requirements: 1.1-1.13, 2.1-2.6_
+  - Accept `@RequestHeader("Idempotency-Key") @NotBlank @Size(max = 64) String idempotencyKey`
+  - Accept `@Valid CreateOrderRequest` body for validation
+  - Validate Idempotency-Key is provided and ≤ 64 characters
+  - Call orderService.createOrder(request, idempotencyKey)
   - Return ResponseEntity with 201 Created status
-  - Include Location header with new order URI
+  - Include Location header with new order URI (optional but recommended)
 
-- [ ] 5.3 Implement GET /api/v1/orders/{id} endpoint
+- [x] 6.3 Implement GET /api/v1/orders/{id} endpoint
   - _Requirements: 2.1-2.6_
   - Accept pathVariable `id`
   - Call orderService.getOrderDetails()
   - Return ResponseEntity with 200 OK status
 
-- [ ] 5.4 Implement PUT /api/v1/orders/{id}/status endpoint
+- [x] 6.4 Implement PUT /api/v1/orders/{id}/status endpoint
   - _Requirements: 3.1-3.16_
   - Accept pathVariable `id` and `@Valid UpdateOrderStatusRequest` body
   - Call orderService.updateOrderStatus()
   - Return ResponseEntity with 200 OK status
 
-- [ ] 5.5 Write integration tests for OrderController
+- [ ] 6.5 Write integration tests for OrderController
   - _Requirements: 1.1-1.13, 2.1-2.6, 3.1-3.16_
-  - Test HTTP status codes for success cases
+  - Test HTTP status codes for success cases (201, 200)
   - Test HTTP status codes for error cases (400, 404, 409)
-  - Test request/response serialization
-  - Test all three endpoints with realistic payloads
+  - Test request/response serialization and deserialization
+  - Test Idempotency-Key header validation (required, max 64 chars)
+  - Test all three endpoints with realistic payloads and concurrent requests
+  - Test idempotent retry returns same response without duplicate processing
 
 ---
 
-### Wave 6: Documentation & Compliance
+### Wave 7: Documentation & Compliance
 
-- [ ] 6.1 Add JavaDoc comments to Order and OrderItem entities
+- [ ] 7.1 Add JavaDoc comments to Order and OrderItem entities
   - _Requirements: All_
   - Document purpose, fields, and relationships
   - Include references to related business logic
+  - Document idempotency_key field and its role in duplicate prevention
 
-- [ ] 6.2 Add JavaDoc comments to OrderService class
+- [ ] 7.2 Add JavaDoc comments to OrderService and OrderTransactionalService classes
   - _Requirements: All_
   - Document each method: parameters, return value, exceptions
   - Include requirement traceability
+  - Explain idempotency handling and pessimistic locking strategy
 
-- [ ] 6.3 Add JavaDoc comments to OrderController class
+- [ ] 7.3 Add JavaDoc comments to OrderController class
   - _Requirements: All_
   - Document each endpoint: HTTP method, path, parameters, responses
-  - Include business meaning
+  - Include business meaning and Idempotency-Key header usage
+  - Document 201 vs 200 responses for idempotent requests
 
-- [ ] 6.4 Add inline comments to complex business logic
-  - _Requirements: 1.8, 1.9, 3.11, 3.12_
+- [ ] 7.4 Add inline comments to complex business logic
+  - _Requirements: 1.8, 1.9, 2.3, 2.4, 2.5, 3.1, 3.2, 3.11, 3.12_
   - Explain transaction atomicity guarantees
   - Explain stock deduction and restoration logic
+  - Explain pessimistic lock ordering (ascending productId)
+  - Explain idempotency cache logic and race condition handling
+  - Explain DataIntegrityViolationException catching for duplicate keys
 
-- [ ] 6.5 Verify compliance with project steering rules
+- [ ] 7.5 Verify compliance with project steering rules
   - _Steering: coding-standards.md, structure.md, api-design.md_
   - Confirm 3-tier architecture (Controller → Service → Repository)
-  - Verify no JPA entities exposed in API responses
-  - Confirm constructor injection via Lombok
-  - Verify error handling via @RestControllerAdvice
-  - Confirm read/write transaction annotations applied
+  - Verify no JPA entities exposed in API responses (only DTOs/records)
+  - Confirm constructor injection via Lombok `@RequiredArgsConstructor`
+  - Verify error handling via ResponseStatusException and GlobalExceptionHandler
+  - Confirm read/write transaction annotations applied correctly
+  - Verify pessimistic lock usage aligns with database design
+  - Confirm Idempotency-Key header validation and storage
 
 ---
 
-### Wave 7: Acceptance Testing & Handoff
+### Wave 8: Acceptance Testing & Handoff
 
-- [ ] 7.1 Run all unit and integration tests with coverage report
+- [ ] 8.1 Run all unit and integration tests with coverage report
   - _Requirements: 1.1-1.13, 2.1-2.6, 3.1-3.16_
   - Verify all tests pass
   - Achieve >80% code coverage for service and controller
 
-- [ ] 7.2 Perform manual API testing with realistic scenarios
+- [ ] 8.2 Perform manual API testing with realistic scenarios
   - _Requirements: 1.1-1.13, 2.1-2.6, 3.1-3.16_
   - Create order with valid data
   - Retrieve order details
@@ -297,7 +351,34 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Cancel order and verify stock restoration
   - Trigger each validation error scenario
 
-- [ ] 7.3 Verify correctness properties
+- [ ] 8.3 Write concurrent order creation tests with stock limit
+  - _Requirements: 1.4, 1.9, 3.1, 3.3, 3.5, 3.6_
+  - Test 10+ concurrent threads creating orders on limited stock
+  - Verify atomicity (stock never goes negative)
+  - Verify total deductions match expected stock reduction
+  - Verify no race conditions or deadlocks occur
+  - Verify pessimistic locks prevent overselling
+
+- [ ] 8.4 Write idempotency tests for duplicate Idempotency-Key
+  - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
+  - Test successful order creation with Idempotency-Key
+  - Retry same request with same Idempotency-Key
+  - Verify second request returns HTTP 200/201 with same OrderResponse
+  - Verify stock is NOT deducted twice
+  - Verify only one order exists in database (UNIQUE constraint enforced)
+  - Test fast-path caching (second request hits findByIdempotencyKey cache)
+  - Test race condition (two concurrent requests with same key → one succeeds, one caught)
+
+- [ ] 8.5 Write concurrent idempotency tests
+  - _Requirements: 2.1-2.6, 3.1-3.6_
+  - Test two concurrent requests with identical Idempotency-Key
+  - Verify only one order is created (database UNIQUE constraint prevents duplicate)
+  - Verify DataIntegrityViolationException is caught by OrderService
+  - Verify both requests return valid OrderResponse
+  - Verify stock deduction occurs exactly once
+  - Test with 5+ concurrent requests on same key
+
+- [ ] 8.6 Verify correctness properties
   - _Design: Correctness Properties_
   - Verify atomicity property with transaction failure simulation
   - Verify price immutability by comparing stored vs current prices
@@ -306,18 +387,22 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Verify status transition validity
   - Verify timestamp ordering
 
-- [ ] 7.4 Load testing and performance validation
+- [ ] 8.7 Load testing and performance validation
   - _Design: Deployment Considerations_
-  - Test concurrent order creation on limited stock
+  - Test concurrent order creation on limited stock (1000 requests on 100 stock)
   - Verify database connection pooling
-  - Monitor transaction throughput
+  - Monitor transaction throughput (target: >100 orders/sec)
+  - Verify pessimistic lock wait times are reasonable (<100ms)
 
-- [ ] 7.5 Database migration verification
-  - _Requirements: 0.1-0.5_
-  - Apply migrations to development database
-  - Verify schema creation
-  - Verify indices are created
+- [ ] 8.8 Database migration verification
+  - _Requirements: 6.1-6.7_
+  - Apply all migrations (V1, V2, V3) to development database
+  - Verify schema creation matches design
+  - Verify indices are created (idempotency_key, customer_id, status)
   - Verify foreign key constraints work
+  - Verify CHECK constraint on stock_quantity
+  - Verify UNIQUE constraint on idempotency_key
+  - Test constraint violations (attempt negative stock, duplicate key)
 
 ---
 
@@ -336,19 +421,19 @@ This implementation plan provides a detailed breakdown of the Order Management f
     },
     {
       "id": 2,
-      "tasks": ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7"]
+      "tasks": ["2.1", "2.2", "2.3", "2.4"]
     },
     {
       "id": 3,
-      "tasks": ["3.1", "3.2", "3.3", "3.4"]
+      "tasks": ["3.1", "3.2", "3.3", "3.4", "3.5", "3.6"]
     },
     {
       "id": 4,
-      "tasks": ["4.1", "4.2", "4.3", "4.4", "4.5", "4.6"]
+      "tasks": ["4.1", "4.2", "4.3", "4.4"]
     },
     {
       "id": 5,
-      "tasks": ["5.1", "5.2", "5.3", "5.4", "5.5"]
+      "tasks": ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6"]
     },
     {
       "id": 6,
@@ -357,6 +442,10 @@ This implementation plan provides a detailed breakdown of the Order Management f
     {
       "id": 7,
       "tasks": ["7.1", "7.2", "7.3", "7.4", "7.5"]
+    },
+    {
+      "id": 8,
+      "tasks": ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6", "8.7", "8.8"]
     }
   ]
 }
@@ -365,22 +454,30 @@ This implementation plan provides a detailed breakdown of the Order Management f
 **Wave Flow Explanation**:
 - **Wave 0**: Data model setup (entities, enums, repositories) - foundation for all other waves
 - **Wave 1**: DTOs and exception classes - required by all service implementations
-- **Wave 2**: Create Order feature - independent of retrieval/status updates
-- **Wave 3**: Get Order Details feature - depends on Order entities from Wave 0
-- **Wave 4**: Update Order Status feature - depends on Order entities and Create Order atomicity patterns
-- **Wave 5**: REST API controllers - depends on all service implementations (Waves 2-4)
-- **Wave 6**: Documentation - can proceed in parallel with testing but after code is written
-- **Wave 7**: Testing and verification - final acceptance testing depends on all implementation tasks
+- **Wave 2**: Flyway V3 migration and ProductRepository pessimistic locking - critical for concurrency and idempotency
+- **Wave 3**: Create Order with idempotency and locking - core order creation feature with duplicate prevention
+- **Wave 4**: Get Order Details feature - depends on Order entities from Wave 0
+- **Wave 5**: Update Order Status feature - depends on Order entities and Create Order atomicity patterns
+- **Wave 6**: REST API controllers with Idempotency-Key header support - depends on all service implementations
+- **Wave 7**: Documentation - can proceed in parallel with testing but after code is written
+- **Wave 8**: Testing and verification - final acceptance testing includes concurrent and idempotency scenarios
 
 ## Notes
 
 **Implementation Order**: Follow wave sequence strictly to maintain dependency integrity. Each wave should complete before the next begins, except where noted as parallelizable.
 
-**Testing Strategy**: Each feature wave (2, 3, 4) includes both unit and integration tests. Wave 7 performs comprehensive acceptance testing and verification.
+**Testing Strategy**: Each feature wave (3, 4, 5) includes both unit and integration tests. Wave 8 performs comprehensive acceptance testing including concurrent and idempotency scenarios.
 
 **Code Quality**: All code must adhere to the project's steering rules (coding-standards.md, structure.md, api-design.md) including 3-tier architecture, constructor injection, and centralized exception handling.
 
-**Stock Management**: Atomic transactions are critical for data consistency. Use `@Transactional` annotation on all methods that modify stock (createOrder and updateOrderStatus when cancelling).
+**Stock Management**: Atomic transactions are critical for data consistency. Use `@Transactional` annotation on all methods that modify stock (createOrder and updateOrderStatus when cancelling). Pessimistic locking via `@Lock(LockModeType.PESSIMISTIC_WRITE)` prevents deadlocks and race conditions.
+
+**Idempotency**: Store and validate Idempotency-Key (max 64 chars) for all create operations. Use database UNIQUE constraint to enforce idempotency at persistence layer. Catch DataIntegrityViolationException in service layer for race condition handling.
+
+**Concurrency**: 
+- ProductRepository.findAllByIdInForUpdate() acquires locks in ascending productId order to prevent circular waits and deadlocks
+- OrderService.createOrder() implements fast-path caching for duplicate Idempotency-Keys
+- Database CHECK constraint on stock_quantity provides final safety barrier against negative stock
 
 **Traceability**: Each task includes requirement mappings (e.g., _Requirements: 1.1, 1.2_) to enable verification that all acceptance criteria are addressed.
 
