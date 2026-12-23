@@ -100,7 +100,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
 
 ### Wave 3: Order Creation (Create Order with Idempotency & Locking)
 
-- [ ] 3.1 Implement OrderTransactionalService.createOrderInTransaction()
+- [x] 3.1 Implement OrderTransactionalService.createOrderInTransaction()
   - _Requirements: 1.1, 1.2, 1.5, 1.6, 1.7, 1.8, 1.9, 2.3, 3.1, 3.2, 3.3_
   - Validate customerId exists via CustomerRepository.findById()
   - Throw EntityNotFoundException if customer not found
@@ -140,7 +140,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Return ResponseEntity with 201 Created status
   - Include Location header with new order URI (optional but recommended)
 
-- [ ] 3.5 Write unit tests for createOrder with idempotency
+- [x] 3.5 Write unit tests for createOrder with idempotency
   - _Requirements: 1.1-1.13, 2.1-2.6_
   - Test successful order creation with single and multiple items
   - Test customer not found → EntityNotFoundException
@@ -156,7 +156,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Test race condition handling (DataIntegrityViolationException caught)
   - Test idempotent retry does NOT deduct stock twice
 
-- [ ] 3.6 Write integration tests for createOrder with concurrent and idempotency scenarios
+- [x] 3.6 Write integration tests for createOrder with concurrent and idempotency scenarios
   - _Requirements: 1.1-1.13, 2.1-2.6, 3.1-3.6_
   - Test full flow with database persistence and stock updates
   - Test transaction rollback on failure (verify stock not deducted if error occurs)
@@ -186,7 +186,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - _Requirements: 2.6_
   - Optimize read-only operation
 
-- [ ] 4.3 Write unit tests for getOrderDetails
+- [x] 4.3 Write unit tests for getOrderDetails
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
   - Test successful retrieval with single item
   - Test successful retrieval with multiple items
@@ -194,7 +194,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Test customer and product data correctness
   - Test historical prices (verify prices don't match current product prices after update)
 
-- [ ] 4.4 Write integration tests for getOrderDetails
+- [x] 4.4 Write integration tests for getOrderDetails
   - _Requirements: 2.1-2.6_
   - Test full retrieval flow from database
   - Test nested object structure and data completeness (customer, items, products)
@@ -235,7 +235,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Persist changes via orderRepository.save()
   - Return OrderResponse with updated status and timestamp
 
-- [ ] 5.5 Write unit tests for updateOrderStatus
+- [x] 5.5 Write unit tests for updateOrderStatus
   - _Requirements: 3.1-3.16_
   - Test all 5 valid transitions (PENDING→CONFIRMED, PENDING→CANCELLED, CONFIRMED→SHIPPED, CONFIRMED→CANCELLED, SHIPPED→DELIVERED)
   - Test all invalid transitions with ResponseStatusException(BAD_REQUEST)
@@ -247,7 +247,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Test cancellation allowed from PENDING and CONFIRMED
   - Test cancellation prevented from SHIPPED and DELIVERED
 
-- [ ] 5.6 Write integration tests for updateOrderStatus
+- [x] 5.6 Write integration tests for updateOrderStatus
   - _Requirements: 3.1-3.16_
   - Test full status lifecycle (PENDING → CONFIRMED → SHIPPED → DELIVERED)
   - Test cancellation flow with stock restoration (verify stockQuantity increases)
@@ -285,7 +285,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Call orderService.updateOrderStatus()
   - Return ResponseEntity with 200 OK status
 
-- [ ] 6.5 Write integration tests for OrderController
+- [x] 6.5 Write integration tests for OrderController
   - _Requirements: 1.1-1.13, 2.1-2.6, 3.1-3.16_
   - Test HTTP status codes for success cases (201, 200)
   - Test HTTP status codes for error cases (400, 404, 409)
@@ -351,7 +351,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Cancel order and verify stock restoration
   - Trigger each validation error scenario
 
-- [ ] 8.3 Write concurrent order creation tests with stock limit
+- [x] 8.3 Write concurrent order creation tests with stock limit
   - _Requirements: 1.4, 1.9, 3.1, 3.3, 3.5, 3.6_
   - Test 10+ concurrent threads creating orders on limited stock
   - Verify atomicity (stock never goes negative)
@@ -369,7 +369,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Test fast-path caching (second request hits findByIdempotencyKey cache)
   - Test race condition (two concurrent requests with same key → one succeeds, one caught)
 
-- [ ] 8.5 Write concurrent idempotency tests
+- [x] 8.5 Write concurrent idempotency tests
   - _Requirements: 2.1-2.6, 3.1-3.6_
   - Test two concurrent requests with identical Idempotency-Key
   - Verify only one order is created (database UNIQUE constraint prevents duplicate)

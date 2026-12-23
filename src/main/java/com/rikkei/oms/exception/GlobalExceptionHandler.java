@@ -7,6 +7,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -131,6 +135,76 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.badRequest().body(error);
     }
+
+    /**
+     * Handles MissingRequestHeaderException when a required header (e.g., Idempotency-Key) is missing.
+     * Returns 400 Bad Request status code.
+     */
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ErrorResponse> handleMissingHeader(MissingRequestHeaderException ex) {
+        ErrorResponse error = new ErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                "Thiếu header bắt buộc: " + ex.getHeaderName(),
+                LocalDateTime.now()
+        );
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    /**
+     * Handles HandlerMethodValidationException from method-level parameter validation
+     * (e.g., @NotBlank or @Size on @RequestHeader / @PathVariable in Spring Boot 3.2+).
+     * Returns 400 Bad Request status code.
+     */
+        /**
+     * Handles HandlerMethodValidationException from method-level parameter validation
+     * (e.g., @NotBlank or @Size on @RequestHeader, or @Valid @RequestBody when combined with method validation).
+     * Returns ValidationErrorResponse if body field errors exist, otherwise ErrorResponse.
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<Object> handleMethodValidation(HandlerMethodValidationException ex) {
+        Map<String, String> fieldErrors = new HashMap<>();
+
+        ex.getParameterValidationResults().forEach(result -> {
+            if (result instanceof org.springframework.validation.method.ParameterErrors paramErrors) {
+                paramErrors.getFieldErrors().forEach(fe ->
+                        fieldErrors.put(fe.getField(), fe.getDefaultMessage())
+                );
+            }
+        });
+
+        // Nếu có lỗi field từ @RequestBody -> trả về ValidationErrorResponse (có $.errors)
+        if (!fieldErrors.isEmpty()) {
+            return ResponseEntity.badRequest().body(
+                    new ValidationErrorResponse(HttpStatus.BAD_REQUEST.value(), fieldErrors, LocalDateTime.now())
+            );
+        }
+
+        // Nếu chỉ là lỗi trên @RequestHeader / @PathVariable -> trả về ErrorResponse (có $.message)
+        String message = ex.getAllErrors().stream()
+                .map(err -> err.getDefaultMessage())
+                .findFirst()
+                .orElse("Tham số request không hợp lệ");
+
+        return ResponseEntity.badRequest().body(
+                new ErrorResponse(HttpStatus.BAD_REQUEST.value(), message, LocalDateTime.now())
+        );
+    }
+
+
+    /**
+     * Handles HttpMessageNotReadableException when request JSON is malformed or has wrong data types.
+     * Returns 400 Bad Request status code.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableMessage(HttpMessageNotReadableException ex) {
+        ErrorResponse error = new ErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                "Dữ liệu JSON không hợp lệ hoặc sai kiểu dữ liệu",
+                LocalDateTime.now()
+        );
+        return ResponseEntity.badRequest().body(error);
+    }
+
 
     /**
      * Generic fallback handler for all uncaught exceptions.

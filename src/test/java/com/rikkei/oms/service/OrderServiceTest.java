@@ -29,9 +29,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
- * Unit tests for OrderService.createOrder() with idempotency handling.
+ * Unit tests for OrderService including createOrder() and updateOrderStatus() operations.
  * 
- * Tests validate:
+ * Tests for createOrder() validate:
  * - Fast-path: existing order returned without re-processing
  * - New order creation with successful transaction
  * - Race condition handling: DataIntegrityViolationException caught and existing order returned
@@ -39,7 +39,17 @@ import static org.mockito.Mockito.*;
  * - Proper exception propagation for validation errors
  * - Stock deduction only once on idempotent retry
  * 
- * Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6
+ * Tests for updateOrderStatus() validate:
+ * - All valid state transitions (PENDING→CONFIRMED, PENDING→CANCELLED, CONFIRMED→SHIPPED, etc.)
+ * - Terminal state prevention (DELIVERED and CANCELLED reject all transitions)
+ * - Self-transition rejection
+ * - Invalid status value rejection
+ * - Stock restoration on cancellation from PENDING or CONFIRMED
+ * - No stock restoration on cancellation from SHIPPED or DELIVERED
+ * - Order not found exception
+ * - Invalid transition rejection
+ * 
+ * Requirements: 2.1-2.6, 3.1-3.16, 5.1-5.5
  */
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
@@ -295,5 +305,651 @@ class OrderServiceTest {
         // Assert
         assertFalse(result.isPresent());
         verify(orderRepository).findByIdempotencyKey(testIdempotencyKey);
+    }
+
+    // ===== TESTS FOR updateOrderStatus =====
+
+    @Test
+    void updateOrderStatus_ValidTransition_PendingToConfirmed() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        Order updatedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CONFIRMED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(order.getCreatedAt())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(updatedOrder);
+
+        // Act
+        OrderResponse result = service.updateOrderStatus(1L, "CONFIRMED");
+
+        // Assert
+        assertNotNull(result);
+        assertEquals(1L, result.id());
+        assertEquals("CONFIRMED", result.status());
+        verify(orderRepository).findById(1L);
+        verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.CONFIRMED));
+    }
+
+    @Test
+    void updateOrderStatus_ValidTransition_ConfirmedToShipped() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CONFIRMED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        Order updatedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.SHIPPED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(order.getCreatedAt())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(updatedOrder);
+
+        // Act
+        OrderResponse result = service.updateOrderStatus(1L, "SHIPPED");
+
+        // Assert
+        assertNotNull(result);
+        assertEquals("SHIPPED", result.status());
+        verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.SHIPPED));
+    }
+
+    @Test
+    void updateOrderStatus_ValidTransition_ShippedToDelivered() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.SHIPPED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        Order updatedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.DELIVERED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(order.getCreatedAt())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(updatedOrder);
+
+        // Act
+        OrderResponse result = service.updateOrderStatus(1L, "DELIVERED");
+
+        // Assert
+        assertNotNull(result);
+        assertEquals("DELIVERED", result.status());
+        verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.DELIVERED));
+    }
+
+    @Test
+    void updateOrderStatus_ValidTransition_PendingToCancelled() {
+        // Arrange
+        Product product = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Test Product")
+                .price(BigDecimal.valueOf(10.00))
+                .stockQuantity(90) // Already deducted by 10
+                .build();
+
+        OrderItem orderItem = OrderItem.builder()
+                .id(1L)
+                .product(product)
+                .quantity(10)
+                .unitPrice(BigDecimal.valueOf(10.00))
+                .build();
+
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(100.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(orderItem))
+                .build();
+
+        Order updatedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CANCELLED)
+                .totalAmount(BigDecimal.valueOf(100.00))
+                .createdAt(order.getCreatedAt())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(orderItem))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(updatedOrder);
+
+        // Act
+        OrderResponse result = service.updateOrderStatus(1L, "CANCELLED");
+
+        // Assert
+        assertNotNull(result);
+        assertEquals("CANCELLED", result.status());
+        // Verify stock was restored (90 + 10 = 100)
+        assertEquals(100, product.getStockQuantity());
+        verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.CANCELLED));
+    }
+
+    @Test
+    void updateOrderStatus_ValidTransition_ConfirmedToCancelled() {
+        // Arrange
+        Product product = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Test Product")
+                .price(BigDecimal.valueOf(10.00))
+                .stockQuantity(85) // Already deducted by 15
+                .build();
+
+        OrderItem orderItem = OrderItem.builder()
+                .id(1L)
+                .product(product)
+                .quantity(15)
+                .unitPrice(BigDecimal.valueOf(10.00))
+                .build();
+
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CONFIRMED)
+                .totalAmount(BigDecimal.valueOf(150.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(orderItem))
+                .build();
+
+        Order updatedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CANCELLED)
+                .totalAmount(BigDecimal.valueOf(150.00))
+                .createdAt(order.getCreatedAt())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(orderItem))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(updatedOrder);
+
+        // Act
+        OrderResponse result = service.updateOrderStatus(1L, "CANCELLED");
+
+        // Assert
+        assertNotNull(result);
+        assertEquals("CANCELLED", result.status());
+        // Verify stock was restored (85 + 15 = 100)
+        assertEquals(100, product.getStockQuantity());
+        verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.CANCELLED));
+    }
+
+    @Test
+    void updateOrderStatus_InvalidTransition_ShippedToPending() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.SHIPPED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act & Assert
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                service.updateOrderStatus(1L, "PENDING")
+        );
+
+        assertTrue(ex.getMessage().contains("Không thể chuyển từ"));
+        verifyNoMoreInteractions(orderRepository); // save should not be called
+    }
+
+    @Test
+    void updateOrderStatus_InvalidTransition_DeliveredToAny() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.DELIVERED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act & Assert: Try to transition from DELIVERED (terminal state)
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                service.updateOrderStatus(1L, "CANCELLED")
+        );
+
+        assertTrue(ex.getMessage().contains("Không thể chuyển từ"));
+        verifyNoMoreInteractions(orderRepository); // save should not be called
+    }
+
+    @Test
+    void updateOrderStatus_InvalidTransition_CancelledToAny() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CANCELLED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act & Assert: Try to transition from CANCELLED (terminal state)
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                service.updateOrderStatus(1L, "PENDING")
+        );
+
+        assertTrue(ex.getMessage().contains("Không thể chuyển từ"));
+        verifyNoMoreInteractions(orderRepository); // save should not be called
+    }
+
+    @Test
+    void updateOrderStatus_SelfTransition_Rejected() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act & Assert: Try to transition from PENDING to PENDING
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                service.updateOrderStatus(1L, "PENDING")
+        );
+
+        assertTrue(ex.getMessage().contains("Trạng thái mới phải khác trạng thái hiện tại"));
+        verifyNoMoreInteractions(orderRepository); // save should not be called
+    }
+
+    @Test
+    void updateOrderStatus_InvalidStatusValue_ThrowsIllegalArgumentException() {
+        // Arrange
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act & Assert: Pass invalid status value
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+                service.updateOrderStatus(1L, "INVALID_STATUS")
+        );
+
+        assertTrue(ex.getMessage().contains("Trạng thái không hợp lệ"));
+        verifyNoMoreInteractions(orderRepository); // save should not be called
+    }
+
+    @Test
+    void updateOrderStatus_OrderNotFound_ThrowsEntityNotFoundException() {
+        // Arrange
+        when(orderRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Act & Assert
+        EntityNotFoundException ex = assertThrows(EntityNotFoundException.class, () ->
+                service.updateOrderStatus(999L, "CONFIRMED")
+        );
+
+        assertTrue(ex.getMessage().contains("999"));
+        verifyNoMoreInteractions(orderRepository); // save should not be called
+    }
+
+    @Test
+    void updateOrderStatus_CancellationFromShipped_NoStockRestoration() {
+        // Arrange: Cancellation is NOT allowed from SHIPPED status
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.SHIPPED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act & Assert
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                service.updateOrderStatus(1L, "CANCELLED")
+        );
+
+        assertTrue(ex.getMessage().contains("Không thể chuyển từ"));
+        // Verify no interaction with save (no changes made)
+        verifyNoMoreInteractions(orderRepository);
+    }
+
+    @Test
+    void updateOrderStatus_CancellationFromDelivered_NoStockRestoration() {
+        // Arrange: Cancellation is NOT allowed from DELIVERED status
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.DELIVERED)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of())
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act & Assert
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                service.updateOrderStatus(1L, "CANCELLED")
+        );
+
+        assertTrue(ex.getMessage().contains("Không thể chuyển từ"));
+        // Verify no interaction with save
+        verifyNoMoreInteractions(orderRepository);
+    }
+
+    @Test
+    void updateOrderStatus_StockRestorationMultipleItems() {
+        // Arrange: Multiple items with different quantities
+        Product product1 = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Product 1")
+                .price(BigDecimal.valueOf(10.00))
+                .stockQuantity(90) // Deducted 10
+                .build();
+
+        Product product2 = Product.builder()
+                .id(2L)
+                .sku("PROD002")
+                .name("Product 2")
+                .price(BigDecimal.valueOf(20.00))
+                .stockQuantity(85) // Deducted 15
+                .build();
+
+        OrderItem item1 = OrderItem.builder()
+                .id(1L)
+                .product(product1)
+                .quantity(10)
+                .unitPrice(BigDecimal.valueOf(10.00))
+                .build();
+
+        OrderItem item2 = OrderItem.builder()
+                .id(2L)
+                .product(product2)
+                .quantity(15)
+                .unitPrice(BigDecimal.valueOf(20.00))
+                .build();
+
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(400.00)) // 10*10 + 20*15
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(item1, item2))
+                .build();
+
+        Order updatedOrder = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CANCELLED)
+                .totalAmount(BigDecimal.valueOf(400.00))
+                .createdAt(order.getCreatedAt())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(item1, item2))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(updatedOrder);
+
+        // Act
+        OrderResponse result = service.updateOrderStatus(1L, "CANCELLED");
+
+        // Assert
+        assertNotNull(result);
+        assertEquals("CANCELLED", result.status());
+        // Verify both products had stock restored
+        assertEquals(100, product1.getStockQuantity()); // 90 + 10
+        assertEquals(100, product2.getStockQuantity()); // 85 + 15
+        verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.CANCELLED));
+    }
+
+    // ===== TESTS FOR getOrderDetails =====
+
+    @Test
+    void getOrderDetails_SuccessfulRetrieval_SingleItem() {
+        // Arrange
+        Product product = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Test Product")
+                .price(BigDecimal.valueOf(20.00)) // Current price different from historical
+                .stockQuantity(100)
+                .build();
+
+        OrderItem orderItem = OrderItem.builder()
+                .id(1L)
+                .product(product)
+                .quantity(5)
+                .unitPrice(BigDecimal.valueOf(10.00)) // Historical price at order time
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(50.00))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(orderItem))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act
+        var result = service.getOrderDetails(1L);
+
+        // Assert
+        assertNotNull(result);
+        assertEquals(1L, result.id());
+        assertEquals(1L, result.customerId());
+        assertEquals("Test Customer", result.customer().name());
+        assertEquals("customer@test.com", result.customer().email());
+        assertEquals(1, result.items().size());
+        
+        var itemDetail = result.items().get(0);
+        assertEquals(1L, itemDetail.productId());
+        assertEquals("Test Product", itemDetail.productName());
+        assertEquals(5, itemDetail.quantity());
+        assertEquals(BigDecimal.valueOf(10.00), itemDetail.unitPrice());
+        assertEquals(BigDecimal.valueOf(50.00), result.totalAmount());
+        
+        verify(orderRepository).findById(1L);
+    }
+
+    @Test
+    void getOrderDetails_SuccessfulRetrieval_MultipleItems() {
+        // Arrange
+        Product product1 = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Product 1")
+                .price(BigDecimal.valueOf(20.00))
+                .stockQuantity(100)
+                .build();
+
+        Product product2 = Product.builder()
+                .id(2L)
+                .sku("PROD002")
+                .name("Product 2")
+                .price(BigDecimal.valueOf(30.00))
+                .stockQuantity(50)
+                .build();
+
+        OrderItem item1 = OrderItem.builder()
+                .id(1L)
+                .product(product1)
+                .quantity(5)
+                .unitPrice(BigDecimal.valueOf(10.00)) // Historical price
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        OrderItem item2 = OrderItem.builder()
+                .id(2L)
+                .product(product2)
+                .quantity(3)
+                .unitPrice(BigDecimal.valueOf(15.00)) // Historical price
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.CONFIRMED)
+                .totalAmount(BigDecimal.valueOf(95.00)) // 10*5 + 15*3
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(item1, item2))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act
+        var result = service.getOrderDetails(1L);
+
+        // Assert
+        assertNotNull(result);
+        assertEquals(2, result.items().size());
+        assertEquals(BigDecimal.valueOf(95.00), result.totalAmount());
+        assertEquals("CONFIRMED", result.status());
+        
+        // Verify first item
+        assertEquals(1L, result.items().get(0).productId());
+        assertEquals("Product 1", result.items().get(0).productName());
+        assertEquals(5, result.items().get(0).quantity());
+        assertEquals(BigDecimal.valueOf(10.00), result.items().get(0).unitPrice());
+        
+        // Verify second item
+        assertEquals(2L, result.items().get(1).productId());
+        assertEquals("Product 2", result.items().get(1).productName());
+        assertEquals(3, result.items().get(1).quantity());
+        assertEquals(BigDecimal.valueOf(15.00), result.items().get(1).unitPrice());
+        
+        verify(orderRepository).findById(1L);
+    }
+
+    @Test
+    void getOrderDetails_OrderNotFound() {
+        // Arrange
+        when(orderRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Act & Assert
+        EntityNotFoundException ex = assertThrows(EntityNotFoundException.class, () ->
+                service.getOrderDetails(999L)
+        );
+
+        assertTrue(ex.getMessage().contains("999"));
+        verify(orderRepository).findById(999L);
+    }
+
+    @Test
+    void getOrderDetails_HistoricalPrices_DifferentFromCurrent() {
+        // Arrange: Verify that historical prices (unitPrice) are shown, not current product prices
+        Product product = Product.builder()
+                .id(1L)
+                .sku("PROD001")
+                .name("Test Product")
+                .price(BigDecimal.valueOf(50.00)) // Current price increased significantly
+                .stockQuantity(100)
+                .build();
+
+        OrderItem orderItem = OrderItem.builder()
+                .id(1L)
+                .product(product)
+                .quantity(5)
+                .unitPrice(BigDecimal.valueOf(10.00)) // Historical price at order time (much lower)
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        Order order = Order.builder()
+                .id(1L)
+                .customer(testCustomer)
+                .status(OrderStatus.PENDING)
+                .totalAmount(BigDecimal.valueOf(50.00)) // 10 * 5, based on historical price
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .items(List.of(orderItem))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        // Act
+        var result = service.getOrderDetails(1L);
+
+        // Assert: Verify historical price is shown (10.00), not current price (50.00)
+        assertEquals(BigDecimal.valueOf(10.00), result.items().get(0).unitPrice());
+        // And total amount should reflect historical prices
+        assertEquals(BigDecimal.valueOf(50.00), result.totalAmount());
+        
+        verify(orderRepository).findById(1L);
     }
 }

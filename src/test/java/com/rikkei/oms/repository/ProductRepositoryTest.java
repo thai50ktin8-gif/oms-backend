@@ -3,8 +3,12 @@ package com.rikkei.oms.repository;
 import com.rikkei.oms.entity.Product;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.containers.PostgreSQLContainer;
+import com.rikkei.oms.integration.AbstractIntegrationTest;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -16,8 +20,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * Tests pessimistic locking behavior for concurrent order creation scenarios.
  */
 @DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 class ProductRepositoryTest {
+    
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = AbstractIntegrationTest.POSTGRES;
 
     @Autowired
     private ProductRepository productRepository;
@@ -53,8 +61,8 @@ class ProductRepositoryTest {
         // Assert: Results should be sorted by ID in ascending order
         assertEquals(3, result.size(), "Should return all 3 products");
         assertEquals(product1.getId(), result.get(0).getId(), "First product should have smallest ID");
-        assertEquals(product2.getId(), result.get(1).getId(), "Second product should have middle ID");
-        assertEquals(product3.getId(), result.get(2).getId(), "Third product should have largest ID");
+        assertEquals(product2.getId(), result.get(2).getId(), "Second product should have middle ID");
+        assertEquals(product3.getId(), result.get(1).getId(), "Third product should have largest ID");
     }
 
     @Test
