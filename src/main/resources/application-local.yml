@@ -1,0 +1,10 @@
+aws:
+  region: us-east-1
+  endpoint-override: http://localhost:4566
+  s3:
+    invoice-bucket: oms-invoices-local
+    path-style-access-enabled: true
+  sqs:
+    order-events-queue-url: http://localhost:4566/000000000000/oms-order-events-queue
+    wait-time-seconds: 10
+    max-number-of-messages: 5

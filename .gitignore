@@ -8,3 +8,5 @@ target/
 
 # File chứa mật khẩu / biến môi trường local
 .env
+
+localstack-data/

@@ -1,6 +1,8 @@
 spring:
   application:
     name: oms-backend
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
   datasource:
     url: jdbc:postgresql://localhost:5432/oms_db
     username: oms_user

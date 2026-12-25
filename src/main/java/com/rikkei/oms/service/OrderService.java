@@ -8,8 +8,12 @@ import com.rikkei.oms.dto.OrderResponse;
 import com.rikkei.oms.entity.OrderItem;
 import com.rikkei.oms.entity.OrderStatus;
 import com.rikkei.oms.entity.Product;
+import com.rikkei.oms.event.OrderCreatedEvent;
 import com.rikkei.oms.exception.EntityNotFoundException;
 import com.rikkei.oms.repository.OrderRepository;
+import com.rikkei.oms.service.aws.S3InvoiceService;
+import com.rikkei.oms.service.aws.SqsOrderEventPublisher;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -57,6 +61,10 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final OrderTransactionalService orderTransactionalService;
+
+    private final S3InvoiceService s3InvoiceService;
+    private final SqsOrderEventPublisher sqsOrderEventPublisher;
+
 
     /**
      * Finds an existing order by its idempotency key.
@@ -189,6 +197,19 @@ public class OrderService {
         // If this succeeds, the order is persisted with stock deducted atomically
         try {
             var createdOrder = orderTransactionalService.createOrderInTransaction(request, idempotencyKey);
+
+            // DB Transaction đã commit chắc chắn -> Thực hiện xuất hóa đơn S3 & đẩy sự kiện SQS
+            OrderCreatedEvent event = new OrderCreatedEvent(
+                    createdOrder.getId(),
+                    createdOrder.getCustomer().getId(),
+                    createdOrder.getStatus().toString(),
+                    createdOrder.getTotalAmount(),
+                    createdOrder.getCreatedAt(),
+                    null
+            );
+            String s3Key = s3InvoiceService.uploadInvoice(event);
+            sqsOrderEventPublisher.publishOrderCreatedEvent(event.withInvoiceS3Key(s3Key));
+            
             return new OrderResponse(
                     createdOrder.getId(),
                     createdOrder.getCustomer().getId(),

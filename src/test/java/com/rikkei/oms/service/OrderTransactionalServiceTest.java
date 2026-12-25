@@ -89,6 +89,10 @@ class OrderTransactionalServiceTest {
         testIdempotencyKey = "test-idempotency-key-12345";
     }
 
+    /**
+     * Verifies that when a valid single-item order is created successfully,
+     * the service persists the order with correct data, deducts stock, and returns the created order.
+     */
     @Test
     void createOrderInTransaction_Success_SingleItem() {
         // Arrange
@@ -130,6 +134,11 @@ class OrderTransactionalServiceTest {
         ));
     }
 
+    /**
+     * Verifies that when a valid multi-item order is created successfully,
+     * the service persists the order with correct total amount and locks products
+     * in ascending order for pessimistic locking.
+     */
     @Test
     void createOrderInTransaction_Success_MultipleItems() {
         // Arrange
@@ -166,6 +175,11 @@ class OrderTransactionalServiceTest {
         ));
     }
 
+    /**
+     * Verifies that when the customer ID in the request does not exist,
+     * the service throws an {@link EntityNotFoundException} and does not proceed
+     * to validate products or create the order.
+     */
     @Test
     void createOrderInTransaction_CustomerNotFound() {
         // Arrange
@@ -184,6 +198,10 @@ class OrderTransactionalServiceTest {
         verifyNoInteractions(productRepository, orderRepository);
     }
 
+    /**
+     * Verifies that when a product ID in the request does not exist,
+     * the service throws an {@link EntityNotFoundException} and does not create the order.
+     */
     @Test
     void createOrderInTransaction_ProductNotFound() {
         // Arrange
@@ -204,6 +222,10 @@ class OrderTransactionalServiceTest {
         verifyNoInteractions(orderRepository);
     }
 
+    /**
+     * Verifies that when a product has insufficient stock for the requested quantity,
+     * the service throws an {@link IllegalStateException} and does not create the order.
+     */
     @Test
     void createOrderInTransaction_InsufficientStock() {
         // Arrange
@@ -226,6 +248,10 @@ class OrderTransactionalServiceTest {
         verifyNoInteractions(orderRepository); // No order should be saved
     }
 
+    /**
+     * Verifies that when multiple products have insufficient stock,
+     * the service throws an {@link IllegalStateException} and does not create the order.
+     */
     @Test
     void createOrderInTransaction_InsufficientStockMultipleProducts() {
         // Arrange
@@ -247,6 +273,10 @@ class OrderTransactionalServiceTest {
         verifyNoInteractions(orderRepository); // No order should be saved
     }
 
+    /**
+     * Verifies that when the same product ID is specified multiple times in the request,
+     * the service aggregates the quantities and locks the product only once.
+     */
     @Test
     void createOrderInTransaction_DuplicateProductIDsAggregation() {
         // Arrange
@@ -283,6 +313,10 @@ class OrderTransactionalServiceTest {
         assertEquals(BigDecimal.valueOf(80.00), result.getTotalAmount());
     }
 
+    /**
+     * Verifies that when an order is created, the service captures the product's unit price
+     * at order creation time for historical accuracy in order items.
+     */
     @Test
     void createOrderInTransaction_UnitPriceCapture() {
         // Arrange
@@ -324,6 +358,10 @@ class OrderTransactionalServiceTest {
         ));
     }
 
+    /**
+     * Verifies that when products are requested in reverse order,
+     * the service locks them in ascending order to prevent deadlocks.
+     */
     @Test
     void createOrderInTransaction_PessimisticLockOrderingAscending() {
         // Arrange
@@ -370,6 +408,10 @@ class OrderTransactionalServiceTest {
         ));
     }
 
+    /**
+     * Verifies that when an order is created successfully,
+     * the service deducts the stock quantity for each product atomically.
+     */
     @Test
     void createOrderInTransaction_StockDeduction() {
         // Arrange

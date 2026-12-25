@@ -1,0 +1,15 @@
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+aws:
+  region: ${AWS_REGION:ap-northeast-1}
+  s3:
+    invoice-bucket: ${AWS_S3_INVOICE_BUCKET}
+    path-style-access-enabled: false
+  sqs:
+    order-events-queue-url: ${AWS_SQS_ORDER_EVENTS_QUEUE_URL}
+    wait-time-seconds: 20
+    max-number-of-messages: 10

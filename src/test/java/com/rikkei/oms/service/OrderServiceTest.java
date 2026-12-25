@@ -10,6 +10,9 @@ import com.rikkei.oms.entity.OrderStatus;
 import com.rikkei.oms.entity.Product;
 import com.rikkei.oms.exception.EntityNotFoundException;
 import com.rikkei.oms.repository.OrderRepository;
+import com.rikkei.oms.service.aws.S3InvoiceService;
+import com.rikkei.oms.service.aws.SqsOrderEventPublisher;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,6 +29,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 /**
@@ -53,6 +57,12 @@ import static org.mockito.Mockito.*;
  */
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
+
+    @Mock
+    private S3InvoiceService s3InvoiceService;
+
+    @Mock
+    private SqsOrderEventPublisher sqsOrderEventPublisher;
 
     @Mock
     private OrderRepository orderRepository;
@@ -89,6 +99,10 @@ class OrderServiceTest {
         testRequest = new CreateOrderRequest(1L, List.of(new CreateOrderItemRequest(1L, 5)));
     }
 
+    /**
+     * Verifies that when an order with an existing idempotency key is requested,
+     * the service returns the cached order without re-processing or deducting stock again.
+     */
     @Test
     void createOrder_FastPath_ExistingOrderReturned() {
         // Arrange: Order already exists with same idempotency key
@@ -119,6 +133,10 @@ class OrderServiceTest {
         verify(orderTransactionalService, never()).createOrderInTransaction(any(), anyString());
     }
 
+    /**
+     * Verifies that when a new order is created successfully,
+     * the transactional service is called and the order is returned with correct data.
+     */
     @Test
     void createOrder_NewOrder_SuccessfulCreation() {
         // Arrange: Order doesn't exist yet
@@ -151,6 +169,11 @@ class OrderServiceTest {
         verify(orderTransactionalService).createOrderInTransaction(testRequest, testIdempotencyKey);
     }
 
+    /**
+     * Verifies that when a race condition occurs (two threads try to create the same order),
+     * the service catches the {@link DataIntegrityViolationException} and returns the
+     * already-created order, ensuring idempotent behavior.
+     */
     @Test
     void createOrder_RaceCondition_ExistingOrderReturned() {
         // Arrange: First call finds no existing order, but creation throws DataIntegrityViolationException
@@ -189,6 +212,11 @@ class OrderServiceTest {
         verify(orderTransactionalService).createOrderInTransaction(testRequest, testIdempotencyKey);
     }
 
+    /**
+     * Verifies that when a race condition occurs but the order cannot be found
+     * after the {@link DataIntegrityViolationException}, an {@link IllegalStateException}
+     * is thrown with the original exception as the cause.
+     */
     @Test
     void createOrder_RaceCondition_OrderNotFoundAfterException_ThrowsException() {
         // Arrange: Race condition occurs but order still not found after exception
@@ -211,6 +239,10 @@ class OrderServiceTest {
         assertEquals(dataIntegrityEx, ex.getCause());
     }
 
+    /**
+     * Verifies that when the customer in the request is not found,
+     * the service propagates the {@link EntityNotFoundException} from the transactional service.
+     */
     @Test
     void createOrder_CustomerNotFound_ThrowsEntityNotFoundException() {
         // Arrange: Customer not found error from transactional service
@@ -229,6 +261,10 @@ class OrderServiceTest {
         assertEquals("Không tìm thấy khách hàng ID: 1", ex.getMessage());
     }
 
+    /**
+     * Verifies that when a product in the request is not found,
+     * the service propagates the {@link EntityNotFoundException} from the transactional service.
+     */
     @Test
     void createOrder_ProductNotFound_ThrowsEntityNotFoundException() {
         // Arrange: Product not found error from transactional service
@@ -247,6 +283,10 @@ class OrderServiceTest {
         assertEquals("Không tìm thấy sản phẩm ID: 999", ex.getMessage());
     }
 
+    /**
+     * Verifies that when a product has insufficient stock,
+     * the service propagates the {@link IllegalStateException} from the transactional service.
+     */
     @Test
     void createOrder_InsufficientStock_ThrowsIllegalStateException() {
         // Arrange: Stock insufficient error from transactional service
@@ -267,6 +307,10 @@ class OrderServiceTest {
         assertTrue(ex.getMessage().contains("Không đủ tồn kho"));
     }
 
+    /**
+     * Verifies that when an existing order is found by idempotency key,
+     * the service returns the order response wrapped in an {@link Optional}.
+     */
     @Test
     void findExistingOrder_OrderExists_ReturnsOrderResponse() {
         // Arrange
@@ -293,6 +337,10 @@ class OrderServiceTest {
         verify(orderRepository).findByIdempotencyKey(testIdempotencyKey);
     }
 
+    /**
+     * Verifies that when no order exists with the given idempotency key,
+     * the service returns an empty {@link Optional}.
+     */
     @Test
     void findExistingOrder_OrderNotExists_ReturnsEmpty() {
         // Arrange
@@ -309,6 +357,10 @@ class OrderServiceTest {
 
     // ===== TESTS FOR updateOrderStatus =====
 
+    /**
+     * Verifies that a valid status transition from {@code PENDING} to {@code CONFIRMED}
+     * succeeds, persists the updated status, and returns the updated order response.
+     */
     @Test
     void updateOrderStatus_ValidTransition_PendingToConfirmed() {
         // Arrange
@@ -346,6 +398,10 @@ class OrderServiceTest {
         verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.CONFIRMED));
     }
 
+    /**
+     * Verifies that a valid status transition from {@code CONFIRMED} to {@code SHIPPED}
+     * succeeds, persists the updated status, and returns the updated order response.
+     */
     @Test
     void updateOrderStatus_ValidTransition_ConfirmedToShipped() {
         // Arrange
@@ -381,6 +437,10 @@ class OrderServiceTest {
         verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.SHIPPED));
     }
 
+    /**
+     * Verifies that a valid status transition from {@code SHIPPED} to {@code DELIVERED}
+     * succeeds, persists the updated status, and returns the updated order response.
+     */
     @Test
     void updateOrderStatus_ValidTransition_ShippedToDelivered() {
         // Arrange
@@ -416,6 +476,10 @@ class OrderServiceTest {
         verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.DELIVERED));
     }
 
+    /**
+     * Verifies that a valid status transition from {@code PENDING} to {@code CANCELLED}
+     * restores the stock quantity and persists the updated status.
+     */
     @Test
     void updateOrderStatus_ValidTransition_PendingToCancelled() {
         // Arrange
@@ -468,6 +532,10 @@ class OrderServiceTest {
         verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.CANCELLED));
     }
 
+    /**
+     * Verifies that a valid status transition from {@code CONFIRMED} to {@code CANCELLED}
+     * restores the stock quantity and persists the updated status.
+     */
     @Test
     void updateOrderStatus_ValidTransition_ConfirmedToCancelled() {
         // Arrange
@@ -520,6 +588,10 @@ class OrderServiceTest {
         verify(orderRepository).save(argThat(o -> o.getStatus() == OrderStatus.CANCELLED));
     }
 
+    /**
+     * Verifies that an invalid status transition (from {@code SHIPPED} to {@code PENDING})
+     * is rejected with an {@link IllegalStateException} and no database changes occur.
+     */
     @Test
     void updateOrderStatus_InvalidTransition_ShippedToPending() {
         // Arrange
@@ -544,6 +616,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository); // save should not be called
     }
 
+    /**
+     * Verifies that a transition from {@code DELIVERED} (terminal state) to any other status
+     * is rejected with an {@link IllegalStateException} and no database changes occur.
+     */
     @Test
     void updateOrderStatus_InvalidTransition_DeliveredToAny() {
         // Arrange
@@ -568,6 +644,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository); // save should not be called
     }
 
+    /**
+     * Verifies that a transition from {@code CANCELLED} (terminal state) to any other status
+     * is rejected with an {@link IllegalStateException} and no database changes occur.
+     */
     @Test
     void updateOrderStatus_InvalidTransition_CancelledToAny() {
         // Arrange
@@ -592,6 +672,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository); // save should not be called
     }
 
+    /**
+     * Verifies that attempting to transition to the same status (self-transition)
+     * is rejected with an {@link IllegalStateException} and no database changes occur.
+     */
     @Test
     void updateOrderStatus_SelfTransition_Rejected() {
         // Arrange
@@ -616,6 +700,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository); // save should not be called
     }
 
+    /**
+     * Verifies that an invalid status string (not a valid {@link OrderStatus} enum value)
+     * is rejected with an {@link IllegalArgumentException} and no database changes occur.
+     */
     @Test
     void updateOrderStatus_InvalidStatusValue_ThrowsIllegalArgumentException() {
         // Arrange
@@ -640,6 +728,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository); // save should not be called
     }
 
+    /**
+     * Verifies that attempting to update the status of a non-existent order
+     * throws an {@link EntityNotFoundException} and no database changes occur.
+     */
     @Test
     void updateOrderStatus_OrderNotFound_ThrowsEntityNotFoundException() {
         // Arrange
@@ -654,6 +746,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository); // save should not be called
     }
 
+    /**
+     * Verifies that stock restoration is NOT performed when canceling an order
+     * that is in {@code SHIPPED} status (since such a transition is invalid).
+     */
     @Test
     void updateOrderStatus_CancellationFromShipped_NoStockRestoration() {
         // Arrange: Cancellation is NOT allowed from SHIPPED status
@@ -679,6 +775,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository);
     }
 
+    /**
+     * Verifies that stock restoration is NOT performed when canceling an order
+     * that is in {@code DELIVERED} status (since such a transition is invalid).
+     */
     @Test
     void updateOrderStatus_CancellationFromDelivered_NoStockRestoration() {
         // Arrange: Cancellation is NOT allowed from DELIVERED status
@@ -704,6 +804,10 @@ class OrderServiceTest {
         verifyNoMoreInteractions(orderRepository);
     }
 
+    /**
+     * Verifies that when canceling an order with multiple items from {@code PENDING} status,
+     * the stock quantity is restored for all products in the order.
+     */
     @Test
     void updateOrderStatus_StockRestorationMultipleItems() {
         // Arrange: Multiple items with different quantities
@@ -774,6 +878,11 @@ class OrderServiceTest {
 
     // ===== TESTS FOR getOrderDetails =====
 
+    /**
+     * Verifies that when order details are retrieved successfully with a single item,
+     * the response contains complete order information including customer details,
+     * item details with historical unit prices, and correct total amount.
+     */
     @Test
     void getOrderDetails_SuccessfulRetrieval_SingleItem() {
         // Arrange
@@ -826,6 +935,11 @@ class OrderServiceTest {
         verify(orderRepository).findById(1L);
     }
 
+    /**
+     * Verifies that when order details are retrieved successfully with multiple items,
+     * the response contains complete order information including all item details
+     * with historical unit prices and correct total amount calculation.
+     */
     @Test
     void getOrderDetails_SuccessfulRetrieval_MultipleItems() {
         // Arrange
@@ -897,6 +1011,10 @@ class OrderServiceTest {
         verify(orderRepository).findById(1L);
     }
 
+    /**
+     * Verifies that attempting to retrieve details for a non-existent order
+     * throws an {@link EntityNotFoundException}.
+     */
     @Test
     void getOrderDetails_OrderNotFound() {
         // Arrange
@@ -911,6 +1029,10 @@ class OrderServiceTest {
         verify(orderRepository).findById(999L);
     }
 
+    /**
+     * Verifies that when retrieving order details, the service returns the historical
+     * unit prices captured at order creation time, not the current product prices.
+     */
     @Test
     void getOrderDetails_HistoricalPrices_DifferentFromCurrent() {
         // Arrange: Verify that historical prices (unitPrice) are shown, not current product prices

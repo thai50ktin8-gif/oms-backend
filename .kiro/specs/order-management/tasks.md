@@ -298,25 +298,25 @@ This implementation plan provides a detailed breakdown of the Order Management f
 
 ### Wave 7: Documentation & Compliance
 
-- [ ] 7.1 Add JavaDoc comments to Order and OrderItem entities
+- [x] 7.1 Add JavaDoc comments to Order and OrderItem entities
   - _Requirements: All_
   - Document purpose, fields, and relationships
   - Include references to related business logic
   - Document idempotency_key field and its role in duplicate prevention
 
-- [ ] 7.2 Add JavaDoc comments to OrderService and OrderTransactionalService classes
+- [x] 7.2 Add JavaDoc comments to OrderService and OrderTransactionalService classes
   - _Requirements: All_
   - Document each method: parameters, return value, exceptions
   - Include requirement traceability
   - Explain idempotency handling and pessimistic locking strategy
 
-- [ ] 7.3 Add JavaDoc comments to OrderController class
+- [x] 7.3 Add JavaDoc comments to OrderController class
   - _Requirements: All_
   - Document each endpoint: HTTP method, path, parameters, responses
   - Include business meaning and Idempotency-Key header usage
   - Document 201 vs 200 responses for idempotent requests
 
-- [ ] 7.4 Add inline comments to complex business logic
+- [x] 7.4 Add inline comments to complex business logic
   - _Requirements: 1.8, 1.9, 2.3, 2.4, 2.5, 3.1, 3.2, 3.11, 3.12_
   - Explain transaction atomicity guarantees
   - Explain stock deduction and restoration logic
@@ -324,7 +324,7 @@ This implementation plan provides a detailed breakdown of the Order Management f
   - Explain idempotency cache logic and race condition handling
   - Explain DataIntegrityViolationException catching for duplicate keys
 
-- [ ] 7.5 Verify compliance with project steering rules
+- [x] 7.5 Verify compliance with project steering rules
   - _Steering: coding-standards.md, structure.md, api-design.md_
   - Confirm 3-tier architecture (Controller → Service → Repository)
   - Verify no JPA entities exposed in API responses (only DTOs/records)
