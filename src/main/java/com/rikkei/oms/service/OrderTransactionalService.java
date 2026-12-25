@@ -195,9 +195,7 @@ public class OrderTransactionalService {
             orderItem.setOrder(order);
 
             // Calculate total amount: SUM(unitPrice × quantity)
-            totalAmount = totalAmount.add(
-                    capturedUnitPrice.multiply(BigDecimal.valueOf(requestedQty))
-            );
+            totalAmount = totalAmount.add(capturedUnitPrice.multiply(BigDecimal.valueOf(requestedQty)));
         }
 
         // Set calculated total amount on order

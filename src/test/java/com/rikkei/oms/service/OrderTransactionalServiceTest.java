@@ -452,4 +452,79 @@ class OrderTransactionalServiceTest {
         // After deduction, productWithStock should have 90 (100 - 10)
         assertEquals(90, productWithStock.getStockQuantity());
     }
+
+    /**
+     * Exploration test: Verifies the total amount calculation bug exists (Bugfix 1.1, 1.2).
+     * 
+     * This test demonstrates the bug in OrderTransactionalService line 179,
+     * where totalAmount is calculated by adding only quantity instead of (unitPrice × quantity).
+     * 
+     * EXPECTED BEHAVIOR: Order with Product A (100,000 VND, qty 2) + Product B (50,000 VND, qty 3)
+     * should total 350,000 VND (= 100,000*2 + 50,000*3).
+     * 
+     * ACTUAL BEHAVIOR (BUG): Total is calculated as 2 + 3 = 5 (sum of quantities only).
+     * 
+     * This test FAILS on unfixed code (proving the bug exists) and PASSES after the fix is applied.
+     * The test captures the values in the Order that is passed to orderRepository.saveAndFlush(),
+     * then verifies the totalAmount equals the expected sum of (unitPrice × quantity).
+     */
+    @Test
+    void createOrderInTransaction_BugExploration_TotalAmountCalculation() {
+        // Arrange: Create order with two products with known prices and quantities
+        // Product A: unitPrice = 100,000 VND, quantity = 2 → should contribute 200,000
+        // Product B: unitPrice = 50,000 VND, quantity = 3 → should contribute 150,000
+        // Expected totalAmount = 350,000 VND
+        
+        Product productA = Product.builder()
+                .id(1L)
+                .sku("PROD_A")
+                .name("Product A")
+                .price(BigDecimal.valueOf(100000.00)) // 100,000 VND
+                .stockQuantity(100)
+                .build();
+
+        Product productB = Product.builder()
+                .id(2L)
+                .sku("PROD_B")
+                .name("Product B")
+                .price(BigDecimal.valueOf(50000.00)) // 50,000 VND
+                .stockQuantity(100)
+                .build();
+
+        CreateOrderItemRequest itemA = new CreateOrderItemRequest(1L, 2);  // qty 2
+        CreateOrderItemRequest itemB = new CreateOrderItemRequest(2L, 3);  // qty 3
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(itemA, itemB));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L, 2L)))
+                .thenReturn(List.of(productA, productB));
+
+        // Capture the Order that gets passed to saveAndFlush so we can verify its totalAmount
+        Order capturedOrder = new Order();
+        when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(invocation -> {
+            Order order = invocation.getArgument(0);
+            capturedOrder.setId(1L);
+            capturedOrder.setCustomer(order.getCustomer());
+            capturedOrder.setIdempotencyKey(order.getIdempotencyKey());
+            capturedOrder.setStatus(order.getStatus());
+            capturedOrder.setTotalAmount(order.getTotalAmount()); // Capture the actual totalAmount
+            capturedOrder.setItems(order.getItems());
+            return capturedOrder;
+        });
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert
+        assertNotNull(result);
+        
+        // Expected total: (100,000 × 2) + (50,000 × 3) = 200,000 + 150,000 = 350,000
+        BigDecimal expectedTotal = BigDecimal.valueOf(350000.00);
+        
+        // This assertion will FAIL on unfixed code (bug: totalAmount = 2 + 3 = 5)
+        // This assertion will PASS after the fix is applied
+        assertEquals(expectedTotal, capturedOrder.getTotalAmount(),
+                "Total amount should be sum of (unitPrice × quantity) for each item. " +
+                "Expected 350,000 (100,000*2 + 50,000*3), but got " + capturedOrder.getTotalAmount());
+    }
 }
