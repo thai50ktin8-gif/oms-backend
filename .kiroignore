@@ -19,3 +19,7 @@ credentials.json
 # 3. Chặn file log phát sinh khi chạy ứng dụng
 logs/
 *.log
+
+# Local runtime & build artifacts
+oms-backend/target/
+oms-backend/localstack-data/
