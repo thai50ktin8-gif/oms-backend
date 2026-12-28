@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,7 +198,7 @@ public class OrderTransactionalService {
             // Calculate total amount: SUM(unitPrice × quantity)
             totalAmount = totalAmount.add(
                     capturedUnitPrice.multiply(BigDecimal.valueOf(requestedQty))
-            );
+            ).setScale(2,RoundingMode.HALF_UP);
         }
 
         // Set calculated total amount on order
