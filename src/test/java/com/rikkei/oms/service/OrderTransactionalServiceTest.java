@@ -21,7 +21,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -454,19 +456,15 @@ class OrderTransactionalServiceTest {
     }
 
     /**
-     * Exploration test: Verifies the total amount calculation bug exists (Bugfix 1.1, 1.2).
-     * 
-     * This test demonstrates the bug in OrderTransactionalService line 179,
-     * where totalAmount is calculated by adding only quantity instead of (unitPrice × quantity).
-     * 
-     * EXPECTED BEHAVIOR: Order with Product A (100,000 VND, qty 2) + Product B (50,000 VND, qty 3)
-     * should total 350,000 VND (= 100,000*2 + 50,000*3).
-     * 
-     * ACTUAL BEHAVIOR (BUG): Total is calculated as 2 + 3 = 5 (sum of quantities only).
-     * 
-     * This test FAILS on unfixed code (proving the bug exists) and PASSES after the fix is applied.
-     * The test captures the values in the Order that is passed to orderRepository.saveAndFlush(),
-     * then verifies the totalAmount equals the expected sum of (unitPrice × quantity).
+     * Verifies the total amount calculation formula (Bugfix 1.1, 1.2 regression guard).
+     *
+     * Order with Product A (100,000 VND, qty 2) + Product B (50,000 VND, qty 3)
+     * must total 350,000 VND (= 100,000*2 + 50,000*3), i.e. SUM(unitPrice × quantity).
+     *
+     * Since the currency normalization rule merged from main, Order.totalAmount is always
+     * normalized to scale 2 (HALF_UP). Expectations are therefore built from String
+     * literals (never BigDecimal.valueOf(double), whose scale is unpredictable) and value
+     * equality is asserted via compareTo, which is scale-insensitive.
      */
     @Test
     void createOrderInTransaction_BugExploration_TotalAmountCalculation() {
@@ -479,7 +477,7 @@ class OrderTransactionalServiceTest {
                 .id(1L)
                 .sku("PROD_A")
                 .name("Product A")
-                .price(BigDecimal.valueOf(100000.00)) // 100,000 VND
+                .price(new BigDecimal("100000.00")) // 100,000 VND
                 .stockQuantity(100)
                 .build();
 
@@ -487,7 +485,7 @@ class OrderTransactionalServiceTest {
                 .id(2L)
                 .sku("PROD_B")
                 .name("Product B")
-                .price(BigDecimal.valueOf(50000.00)) // 50,000 VND
+                .price(new BigDecimal("50000.00")) // 50,000 VND
                 .stockQuantity(100)
                 .build();
 
@@ -519,12 +517,88 @@ class OrderTransactionalServiceTest {
         assertNotNull(result);
         
         // Expected total: (100,000 × 2) + (50,000 × 3) = 200,000 + 150,000 = 350,000
-        BigDecimal expectedTotal = BigDecimal.valueOf(350000.00);
-        
-        // This assertion will FAIL on unfixed code (bug: totalAmount = 2 + 3 = 5)
-        // This assertion will PASS after the fix is applied
-        assertEquals(expectedTotal, capturedOrder.getTotalAmount(),
+        BigDecimal expectedTotal = new BigDecimal("350000.00");
+
+        // Value equality via compareTo: immune to BigDecimal scale differences.
+        assertEquals(0, expectedTotal.compareTo(capturedOrder.getTotalAmount()),
                 "Total amount should be sum of (unitPrice × quantity) for each item. " +
                 "Expected 350,000 (100,000*2 + 50,000*3), but got " + capturedOrder.getTotalAmount());
+
+        // Scale contract of the normalization rule merged from main: always scale 2.
+        assertEquals(2, capturedOrder.getTotalAmount().scale(),
+                "totalAmount must be normalized to currency scale 2 (HALF_UP) before persisting.");
+    }
+
+    /**
+     * Verifies the HALF_UP currency normalization rule merged from main:
+     * each captured unit price is normalized to scale 2 with RoundingMode.HALF_UP,
+     * and the order total is the exact sum of the persisted line amounts.
+     *
+     * Product A price 10.005 (odd third decimal) rounds UP to 10.01 (HALF_UP);
+     * Product B price 20.004 rounds DOWN to 20.00 (below the half boundary).
+     * Expected total = 10.01 × 2 + 20.00 × 1 = 20.02 + 20.00 = 40.02, scale 2.
+     */
+    @Test
+    void createOrderInTransaction_HalfUpRounding_UnitPriceAndTotalScale2() {
+        // Arrange: prices carry a third decimal digit to force HALF_UP rounding at scale 2
+        Product productOddUp = Product.builder()
+                .id(1L)
+                .sku("PROD_ODD_UP")
+                .name("Product Odd Price Up")
+                .price(new BigDecimal("10.005"))
+                .stockQuantity(100)
+                .build();
+
+        Product productOddDown = Product.builder()
+                .id(2L)
+                .sku("PROD_ODD_DOWN")
+                .name("Product Odd Price Down")
+                .price(new BigDecimal("20.004"))
+                .stockQuantity(100)
+                .build();
+
+        CreateOrderItemRequest itemA = new CreateOrderItemRequest(1L, 2);
+        CreateOrderItemRequest itemB = new CreateOrderItemRequest(2L, 1);
+        CreateOrderRequest request = new CreateOrderRequest(1L, List.of(itemA, itemB));
+
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(testCustomer));
+        when(productRepository.findAllByIdInForUpdate(List.of(1L, 2L)))
+                .thenReturn(List.of(productOddUp, productOddDown));
+
+        Order capturedOrder = new Order();
+        when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(invocation -> {
+            Order order = invocation.getArgument(0);
+            capturedOrder.setId(1L);
+            capturedOrder.setCustomer(order.getCustomer());
+            capturedOrder.setIdempotencyKey(order.getIdempotencyKey());
+            capturedOrder.setStatus(order.getStatus());
+            capturedOrder.setTotalAmount(order.getTotalAmount());
+            capturedOrder.setItems(order.getItems());
+            return capturedOrder;
+        });
+
+        // Act
+        Order result = service.createOrderInTransaction(request, testIdempotencyKey);
+
+        // Assert: captured unit prices are normalized to scale 2 with HALF_UP
+        Map<Long, OrderItem> itemsByProductId = result.getItems().stream()
+                .collect(Collectors.toMap(item -> item.getProduct().getId(), item -> item));
+
+        OrderItem lineA = itemsByProductId.get(1L);
+        assertEquals(0, new BigDecimal("10.01").compareTo(lineA.getUnitPrice()),
+                "10.005 must round UP to 10.01 under HALF_UP at scale 2.");
+        assertEquals(2, lineA.getUnitPrice().scale());
+        assertEquals(2, lineA.getQuantity());
+
+        OrderItem lineB = itemsByProductId.get(2L);
+        assertEquals(0, new BigDecimal("20.00").compareTo(lineB.getUnitPrice()),
+                "20.004 must round DOWN to 20.00 under HALF_UP at scale 2.");
+        assertEquals(2, lineB.getUnitPrice().scale());
+        assertEquals(1, lineB.getQuantity());
+
+        // Assert: order total = 10.01 × 2 + 20.00 × 1 = 40.02 at scale 2,
+        // exactly reconciling with the persisted line amounts.
+        assertEquals(0, new BigDecimal("40.02").compareTo(result.getTotalAmount()));
+        assertEquals(2, result.getTotalAmount().scale());
     }
 }
