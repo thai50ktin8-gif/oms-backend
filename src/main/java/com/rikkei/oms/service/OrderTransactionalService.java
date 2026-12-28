@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -180,8 +181,9 @@ public class OrderTransactionalService {
             // Deduct stock (held within transaction lock - persisted with order)
             product.setStockQuantity(product.getStockQuantity() - requestedQty);
 
-            // Capture current price as unit price (historical price at order creation time)
-            BigDecimal capturedUnitPrice = product.getPrice();
+            // Capture current price as unit price (historical price at order creation time),
+            // normalized once to currency scale 2 so that line items and order total reconcile exactly.
+            BigDecimal capturedUnitPrice = product.getPrice().setScale(2, RoundingMode.HALF_UP);
 
             // Create order item with captured unit price and quantity
             OrderItem orderItem = OrderItem.builder()
@@ -195,11 +197,14 @@ public class OrderTransactionalService {
             orderItem.setOrder(order);
 
             // Calculate total amount: SUM(unitPrice × quantity)
+            // Intermediate accumulation stays exact (BigDecimal multiply/add never lose precision).
             totalAmount = totalAmount.add(capturedUnitPrice.multiply(BigDecimal.valueOf(requestedQty)));
         }
 
-        // Set calculated total amount on order
-        order.setTotalAmount(totalAmount);
+        // Set calculated total amount on order.
+        // Single rounding at the final boundary: total equals the exact sum of the persisted
+        // line amounts, so SUM(OrderItem.unitPrice × quantity) == Order.totalAmount.
+        order.setTotalAmount(totalAmount.setScale(2, RoundingMode.HALF_UP));
 
         // Step 9 & 10: Persist order with saveAndFlush to force immediate INSERT
         // saveAndFlush() forces immediate database INSERT instead of lazy flush at transaction end.
