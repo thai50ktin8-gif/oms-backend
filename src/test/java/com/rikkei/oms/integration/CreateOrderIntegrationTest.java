@@ -14,11 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -49,9 +44,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * @see AbstractIntegrationTest for PostgreSQL container and Spring Boot setup
  */
 public class CreateOrderIntegrationTest extends AbstractIntegrationTest {
-
-    @Autowired
-    private TestRestTemplate restTemplate;
 
     @Autowired
     private OrderService orderService;

@@ -1,10 +1,12 @@
 package com.rikkei.oms.dto;
 
 import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.Set;
 
@@ -13,14 +15,30 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Unit tests for UpdateOrderStatusRequest DTO validation.
  * Validates that Jakarta validation annotations properly validate status update requests.
- * 
+ *
+ * <p>Uses a plain Jakarta Validator built from
+ * {@link Validation#buildDefaultValidatorFactory()} so these tests boot no Spring
+ * ApplicationContext and need no database/Testcontainers wiring.
+ *
  * Requirements: 3.1, 3.13, 5.14 (Prevent Invalid Status Values)
  */
-@SpringBootTest
 class UpdateOrderStatusRequestValidationTest {
 
-    @Autowired
-    private Validator validator;
+    private static ValidatorFactory validatorFactory;
+    private static Validator validator;
+
+    @BeforeAll
+    static void setUpValidator() {
+        validatorFactory = Validation.buildDefaultValidatorFactory();
+        validator = validatorFactory.getValidator();
+    }
+
+    @AfterAll
+    static void tearDownValidator() {
+        if (validatorFactory != null) {
+            validatorFactory.close();
+        }
+    }
 
     /**
      * Test valid status value passes validation.

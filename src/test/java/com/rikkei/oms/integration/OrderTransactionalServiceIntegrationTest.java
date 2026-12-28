@@ -290,7 +290,7 @@ public class OrderTransactionalServiceIntegrationTest extends AbstractIntegratio
         
         int initialStock = product.getStockQuantity(); // 10
         int orderQuantity = 5;
-        BigDecimal expectedTotalAmount = BigDecimal.valueOf(500.00); // 100 * 5
+        BigDecimal expectedTotalAmount = new BigDecimal("500.00"); // 100 * 5
 
         CreateOrderItemRequest item = new CreateOrderItemRequest(product.getId(), orderQuantity);
         CreateOrderRequest request = new CreateOrderRequest(customer.getId(), List.of(item));

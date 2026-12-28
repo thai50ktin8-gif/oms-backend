@@ -1,13 +1,15 @@
+# Profile "test": every Spring context in tests gets its DataSource exclusively from
+# Testcontainers ConnectionDetails (@ServiceConnection on the singleton PostgreSQLContainer).
+# No spring.datasource URL/credentials are declared on purpose: a context that forgets
+# container wiring must fail fast with a missing-DataSource error instead of silently
+# connecting to a hardcoded localhost:5432.
 spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/test
-    driver-class-name: org.postgresql.Driver
-    username: test
-    password: test
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
   flyway:
     enabled: true
+    locations: classpath:db/migration

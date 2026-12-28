@@ -157,7 +157,6 @@ public class UpdateOrderStatusIntegrationTest extends AbstractIntegrationTest {
         order = orderRepository.save(order);
 
         Long orderId = order.getId();
-        var initialUpdatedAt = order.getUpdatedAt();
 
         // Step 2: Update to CONFIRMED
         var confirmedResponse = orderService.updateOrderStatus(orderId, "CONFIRMED");

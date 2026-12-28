@@ -19,8 +19,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -107,7 +105,7 @@ class OrderControllerTest {
                         .andExpect(jsonPath("$.id").value(TEST_ORDER_ID.intValue()))
                         .andExpect(jsonPath("$.customerId").value(TEST_CUSTOMER_ID.intValue()))
                         .andExpect(jsonPath("$.status").value("PENDING"))
-                        .andExpect(jsonPath("$.totalAmount").value(150.0));
+                        .andExpect(jsonPath("$.totalAmount").value(org.hamcrest.Matchers.comparesEqualTo(new BigDecimal("150.00")), BigDecimal.class));
                 // Verify
                 verify(orderService, times(1)).createOrder(any(CreateOrderRequest.class), eq(VALID_IDEMPOTENCY_KEY));
             }

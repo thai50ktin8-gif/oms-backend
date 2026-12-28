@@ -1,98 +1,94 @@
 package com.rikkei.oms.integration;
 
+import com.rikkei.oms.event.OrderCreatedEvent;
+import com.rikkei.oms.service.aws.S3InvoiceService;
+import com.rikkei.oms.service.aws.SqsOrderEventPublisher;
+import com.rikkei.oms.worker.NotificationWorker;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.sqs.SqsClient;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 /**
- * Abstract base class for integration tests using Singleton Container Pattern.
- * 
- * This class provides a shared PostgreSQL container for all integration tests,
- * using the Singleton Container Pattern with @ServiceConnection annotation.
- * The container starts once and is reused across all test classes and test methods.
- * 
- * <p><strong>Container Lifecycle:</strong>
- * - Container starts in the static initializer block when this class is first loaded
- * - Container is shared across all subclasses and test methods
- * - Container stops when the JVM shuts down (via shutdown hook)
- * 
- * <p><strong>WebEnvironment:</strong>
- * Uses RANDOM_PORT to allow concurrent test execution and avoid port conflicts.
- * Each test class gets an independent Spring Boot application context with a random port.
- * 
- * @see CreateOrderIntegrationTest
- * @see Testcontainers for container lifecycle management
+ * Abstract base class for integration tests using the Singleton Container Pattern.
+ *
+ * <p><strong>Database wiring:</strong> the singleton {@link PostgreSQLContainer} is declared
+ * with {@code @ServiceConnection}, so Spring Boot derives the DataSource (URL, username,
+ * password) from the container's random port via ConnectionDetails. No datasource URL is
+ * declared anywhere under profile "test"; schema ownership belongs to Flyway, Hibernate only
+ * validates ({@code spring.jpa.hibernate.ddl-auto=validate} in application-test.yml).
+ *
+ * <p><strong>Container lifecycle:</strong> the container is started once in the static
+ * initializer block when this class is first loaded and shared by every integration test
+ * class plus the {@code @DataJpaTest} slice that references
+ * {@code AbstractIntegrationTest.POSTGRES} with its own {@code @ServiceConnection} field.
+ *
+ * <p><strong>AWS isolation:</strong> S3/SQS collaborators ({@link S3InvoiceService},
+ * {@link SqsOrderEventPublisher}, {@link NotificationWorker}) and the raw AWS clients
+ * ({@link S3Client}, {@link SqsClient}) are replaced by Mockito mocks. Integration tests
+ * therefore never call AWS or a LocalStack endpoint (localhost:4566) and never need
+ * {@code aws.*} configuration properties.
+ *
+ * <p><strong>Web environment:</strong> RANDOM_PORT to allow concurrent test execution
+ * and avoid port conflicts.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Testcontainers
+@ActiveProfiles("test")
 public abstract class AbstractIntegrationTest {
 
     /**
      * Singleton PostgreSQL container shared across all integration tests.
-     * 
-     * <p><strong>Singleton Pattern:</strong>
-     * The static final keyword ensures this container is instantiated only once
-     * for all test classes. The container is started in the static initializer block
-     * and reused for all test methods and subclasses.
-     * 
-     * <p><strong>Container Configuration:</strong>
-     * - Image: postgres:16-alpine (lightweight PostgreSQL image)
-     * - Database name: Generated automatically by Testcontainers
-     * - Port: Assigned dynamically by Testcontainers
-     * 
-     * <p><strong>Lifecycle Management:</strong>
-     * The container is started explicitly in the static block to ensure it's ready
-     * before any tests run. Testcontainers framework handles cleanup and stopping
-     * the container when the JVM shuts down.
+     *
+     * <p>Started explicitly in the static block so it is ready before any test runs,
+     * and exposed to Spring through {@code @ServiceConnection} so every subclass context
+     * resolves its DataSource from this container instead of configuration files.
      */
+    @ServiceConnection
     public static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
-    /**
-     * Static initializer block to start the PostgreSQL container once.
-     * 
-     * This block executes when the class is first loaded by the class loader.
-     * Since this is a static block in an abstract base class, it executes before
-     * any test methods run, ensuring the container is ready for all tests.
-     * 
-     * <p><strong>Singleton Container Pattern:</strong>
-     * - Container starts once and is reused for all tests
-     * - Significantly reduces test execution time (no container startup overhead per test)
-     * - Shares data across tests if not cleaned up between tests
-     * - Each test must explicitly clean up data in @BeforeEach to ensure isolation
-     */
     static {
         POSTGRES.start();
     }
 
+    // ===== AWS collaborators: mocked so integration tests stay hermetic =====
+
+    /** Replaces the invoice-upload bean so createOrder() never calls S3. */
+    @MockitoBean
+    protected S3InvoiceService s3InvoiceService;
+
+    /** Replaces the event publisher so createOrder() never calls SQS. */
+    @MockitoBean
+    protected SqsOrderEventPublisher sqsOrderEventPublisher;
+
+    /** Replaces the @Scheduled SQS poller so no background task runs during tests. */
+    @MockitoBean
+    protected NotificationWorker notificationWorker;
+
+    /** Overrides the AwsConfig @Bean so no real S3 client (region/endpoint) is built. */
+    @MockitoBean
+    protected S3Client s3Client;
+
+    /** Overrides the AwsConfig @Bean so no real SQS client (region/endpoint) is built. */
+    @MockitoBean
+    protected SqsClient sqsClient;
+
     /**
-     * Dynamically configures Spring properties to use the PostgreSQL container.
-     * 
-     * This method is called by Spring Boot during test context initialization.
-     * It registers the container's connection details as dynamic properties
-     * that override application.yml configuration.
-     * 
-     * <p><strong>Properties Set:</strong>
-     * - spring.datasource.url: JDBC URL from container (jdbc:postgresql://host:port/db)
-     * - spring.datasource.username: Container username (default "test")
-     * - spring.datasource.password: Container password (default "test")
-     * - spring.datasource.driver-class-name: PostgreSQL JDBC driver
-     * - spring.jpa.hibernate.ddl-auto: "create-drop" (create schema on startup, drop on shutdown)
-     * 
-     * <p><strong>DynamicPropertySource Annotation:</strong>
-     * This static method is called at test context initialization time.
-     * Properties registered here have higher precedence than application.yml.
-     * 
-     * @param registry Spring's DynamicPropertyRegistry for registering dynamic properties
+     * Default AWS-side stubbing shared by all integration tests.
+     *
+     * Runs before each subclass {@code @BeforeEach} data-cleanup. Spring-managed mocks are
+     * not strict-stub checked, so this shared stub is harmless for tests that never reach
+     * the S3 branch of createOrder().
      */
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
-        registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
+    @BeforeEach
+    void stubInvoiceUpload() {
+        when(s3InvoiceService.uploadInvoice(any(OrderCreatedEvent.class)))
+                .thenReturn("invoices/test/order.json");
     }
 }

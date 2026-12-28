@@ -74,7 +74,6 @@ class OrderServiceTest {
     private OrderService service;
 
     private Customer testCustomer;
-    private Product testProduct;
     private String testIdempotencyKey;
     private CreateOrderRequest testRequest;
 
@@ -85,14 +84,6 @@ class OrderServiceTest {
                 .name("Test Customer")
                 .email("customer@test.com")
                 .phone("1234567890")
-                .build();
-
-        testProduct = Product.builder()
-                .id(1L)
-                .sku("PROD001")
-                .name("Test Product")
-                .price(BigDecimal.valueOf(10.00))
-                .stockQuantity(100)
                 .build();
 
         testIdempotencyKey = "test-idempotency-key-12345";

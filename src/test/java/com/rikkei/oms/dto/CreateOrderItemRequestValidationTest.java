@@ -1,10 +1,12 @@
 package com.rikkei.oms.dto;
 
 import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.Set;
 
@@ -13,14 +15,30 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Unit tests for CreateOrderItemRequest DTO validation.
  * Validates that Jakarta validation annotations properly validate order item request data.
- * 
+ *
+ * <p>Uses a plain Jakarta Validator built from
+ * {@link Validation#buildDefaultValidatorFactory()} so these tests boot no Spring
+ * ApplicationContext and need no database/Testcontainers wiring.
+ *
  * Requirements: 1.1, 1.2, 1.11, 1.12
  */
-@SpringBootTest
 class CreateOrderItemRequestValidationTest {
 
-    @Autowired
-    private Validator validator;
+    private static ValidatorFactory validatorFactory;
+    private static Validator validator;
+
+    @BeforeAll
+    static void setUpValidator() {
+        validatorFactory = Validation.buildDefaultValidatorFactory();
+        validator = validatorFactory.getValidator();
+    }
+
+    @AfterAll
+    static void tearDownValidator() {
+        if (validatorFactory != null) {
+            validatorFactory.close();
+        }
+    }
 
     /**
      * Test valid CreateOrderItemRequest passes validation.
