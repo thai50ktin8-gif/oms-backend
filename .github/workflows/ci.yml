@@ -1,0 +1,44 @@
+name: OMS Backend CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  SPRING_PROFILES_ACTIVE: test
+  AWS_REGION: ap-northeast-1
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID || 'test' }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY || 'test' }}
+
+jobs:
+  build-and-test:
+    name: Build & Verify (JDK 21 + Testcontainers)
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Kéo mã nguồn từ GitHub về máy ảo Runner
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Cài đặt Java 21 (Temurin) và tự động Cache thư mục ~/.m2 theo pom.xml
+      - name: Set up JDK 21 with Maven cache
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      # 3. Biên dịch và chạy toàn bộ Unit Test + Integration Test (Testcontainers PostgreSQL)
+      - name: Run Maven Verify
+        run: mvn -B verify
+
+      # 4. Lưu báo cáo kết quả test (Surefire reports) để tải về xem nếu có test fail
+      - name: Upload Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7
